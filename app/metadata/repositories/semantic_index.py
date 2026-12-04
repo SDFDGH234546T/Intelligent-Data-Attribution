@@ -25,6 +25,7 @@ _EXACT_TEXT_BOOSTS: dict[SemanticTextType, float] = {
 }
 
 
+# 【语义索引抽象仓储基类】封装字段与指标共用的 ES 索引重建、批量写入、全文 BM25 与向量 KNN 检索及结果解析（AsyncElasticsearch -> 泛型语义索引操作基类）。
 class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
     """
     抽象仓储基类：字段索引、指标索引共用这套ES读写逻辑
@@ -57,6 +58,7 @@ class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
         },
     }
 
+    # 【初始化语义索引仓储】保存外部传入的异步 ES 客户端实例供子类复用（AsyncElasticsearch -> 仓储实例）。
     def __init__(self, client: AsyncElasticsearch) -> None:
         """绑定 Elasticsearch 客户端，索引名称由子类定义。"""
         # 实现步骤：
@@ -64,6 +66,7 @@ class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
         # 2. 索引名、payload模型由子类静态变量提供，基类不硬编码
         self._client = client
 
+    # 【重建语义索引】删除旧索引（忽略 404）并按预定义映射创建新索引，用于全量导入清场（无入参 -> 重置目标 ES 索引）。
     async def reset_index(self) -> None:
         """删除当前索引并使用最新映射重建。"""
         # 提示：忽略 404 删除，再按 _index_mappings 建索引
@@ -78,6 +81,7 @@ class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
             index = self._index_name, mappings=self._index_mappings
         )
 
+    # 【批量写入语义文档】按批次调用 ES bulk 幂等覆盖写入语义文档，全部成功后统一 refresh（SemanticIndexDocument 列表 -> 写入并刷新 ES 索引）。
     async def write_documents(
             self, documents: list[SemanticIndexDocument], *, batch_size: int = 100
     ) -> None:
@@ -182,6 +186,7 @@ class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
         payload = cast(dict[str, Any], result.body)
         """
 
+    # 【全文检索语义命中】构造 dis_max 多档加权全文查询并叠加目录白名单过滤，返回解析后的命中列表（query/catalog_keys/limit -> SearchHit 列表）。
     async def search_text_hits(
         self,
         query: str,
@@ -262,6 +267,7 @@ class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
         return self._parse_hits(result)
 
 
+    # 【向量检索语义命中】使用 HNSW KNN 在白名单范围内检索余弦相似度达标的近邻文档（embedding/catalog_keys/score_threshold/limit -> SearchHit 列表）。
     async def search_vector_hits(
         self,
         embedding: list[float],
@@ -306,6 +312,7 @@ class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
 
 
 
+    # 【构造资源白名单过滤条件】抽象方法，由子类按自身资源键格式生成 ES filter DSL（catalog_keys 集合 -> ES 过滤条件字典）。
     @staticmethod
     @abstractmethod
     def _resource_filter(catalog_keys: frozenset[KeyT]) -> dict[str, Any]:
@@ -316,6 +323,7 @@ class SemanticIndexRepo[ItemT: MetaBase, KeyT](ABC):
         # 3. 用于全文检索、向量检索的权限过滤
         ...
 
+    # 【解析 ES 命中结果】将 ES 原始 hits 中的 payload 反序列化为领域实体，遇到损坏文档时记日志并抛出告警异常（ES 响应字典 -> SearchHit 列表）。
     def _parse_hits(
         self,
         result: dict[str, Any],

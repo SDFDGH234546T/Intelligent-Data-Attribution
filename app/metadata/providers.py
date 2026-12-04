@@ -14,6 +14,7 @@ from app.shared.clients.embedding_client_manager import EmbeddingClient
 from app.shared.clients.postgres_client_manager import PostgresClientManager
 
 
+# 【构建元数据索引服务】将 PG、Doris、ES 与向量客户端装配为离线元数据同步服务（meta_repo/source_repo/es_client/embedding_client -> MetaIndexService 实例）。
 def build_meta_index_service(
     meta_repo: MetaPGRepo,
     source_repo: SourceDorisRepo,
@@ -46,6 +47,7 @@ def build_meta_index_service(
     )
 
 
+# 【构建语义资源召回服务】通过短会话读取完整 PG 元数据目录到内存并释放连接，再组装在线召回服务（postgres/es_client/embedding_client -> SemanticResourceRecallService 实例）。
 async def build_semantic_resource_recall_service(
     postgres: PostgresClientManager,
     es_client: AsyncElasticsearch,

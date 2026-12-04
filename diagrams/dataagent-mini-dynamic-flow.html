@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DataAgent Mini 整体动态流程图</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --card-soft: #f1f5f9;
+      --border: #e2e8f0;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --primary-soft: rgba(37, 99, 235, 0.12);
+      --success: #16a34a;
+      --code-fg: #1e40af;
+      --chart-1: #2563eb;
+      --chart-2: #0891b2;
+      --chart-3: #7c3aed;
+      --chart-4: #ea580c;
+      --chart-5: #059669;
+      --chart-6: #64748b;
+      --shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+    }
+
+    html.dark {
+      --bg: #0b1120;
+      --card: #111827;
+      --card-soft: #1e293b;
+      --border: #263248;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --primary-soft: rgba(59, 130, 246, 0.18);
+      --success: #22c55e;
+      --code-fg: #93c5fd;
+      --chart-1: #3b82f6;
+      --chart-2: #22d3ee;
+      --chart-3: #a78bfa;
+      --chart-4: #fb923c;
+      --chart-5: #34d399;
+      --chart-6: #94a3b8;
+      --shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* 顶部栏 */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+    }
+    .header-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--primary);
+      flex-shrink: 0;
+      animation: pulseDot 1.4s ease-in-out infinite;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--card-soft);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button, select {
+      font-family: inherit;
+      font-size: 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .btn {
+      padding: 6px 11px;
+      background: var(--card);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      font-weight: 500;
+    }
+    .btn:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .btn-primary {
+      padding: 6px 14px;
+      background: var(--primary);
+      color: var(--primary-fg);
+      border: 1px solid var(--primary);
+      font-weight: 600;
+      min-width: 78px;
+    }
+    .btn-primary:hover {
+      opacity: 0.9;
+    }
+    .btn-mode {
+      padding: 6px 12px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .btn-mode.active {
+      background: var(--primary);
+      color: var(--primary-fg);
+      font-weight: 600;
+    }
+    select {
+      padding: 6px 8px;
+      background: var(--card);
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+
+    /* 进度条 */
+    .pills-bar {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 18px;
+    }
+    .pills-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .pill {
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      white-space: nowrap;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+    }
+    .pill:hover {
+      border-color: var(--primary);
+    }
+    .pill.done {
+      background: var(--primary-soft);
+      color: var(--fg);
+      border-color: rgba(37, 99, 235, 0.35);
+    }
+    .pill.active {
+      background: var(--primary);
+      color: var(--primary-fg);
+      border-color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* 主体栅格 */
+    main {
+      flex: 1;
+      max-width: 1440px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px 18px;
+      display: grid;
+      grid-template-columns: minmax(0, 8fr) minmax(300px, 4fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .legend {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    .canvas-wrap {
+      width: 100%;
+      overflow-x: auto;
+      padding: 12px;
+      background: var(--bg);
+    }
+    #flow-svg {
+      width: 100%;
+      min-width: 760px;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+
+    /* 右侧信息卡片 */
+    aside {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card-body {
+      padding: 16px;
+    }
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .card-title {
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    .card-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.65;
+    }
+    .divider {
+      border-top: 1px solid var(--border);
+      margin-top: 12px;
+      padding-top: 10px;
+    }
+    .sub-heading {
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--fg);
+    }
+    .bullet-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .bullet-list li {
+      margin-bottom: 5px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--card-soft);
+      border: 1px solid var(--border);
+      color: var(--code-fg);
+    }
+    .tag-pill {
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 12px;
+      background: var(--card-soft);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    /* SVG 节点与连线动画 */
+    .node-card {
+      cursor: pointer;
+      transition: opacity 0.25s ease, filter 0.2s ease;
+    }
+    .node-card:hover .node-rect {
+      stroke-width: 2.3;
+      filter: drop-shadow(0 4px 10px rgba(37, 99, 235, 0.28));
+    }
+    .node-card.dimmed { opacity: 0.34; }
+    .node-card.active .node-rect {
+      stroke-width: 2.8;
+      filter: drop-shadow(0 0 12px rgba(37, 99, 235, 0.5));
+    }
+    .node-card.selected .node-rect {
+      stroke-width: 2.8;
+    }
+
+    .edge-path {
+      fill: none;
+      stroke-width: 2;
+      opacity: 0.22;
+      transition: opacity 0.25s ease, stroke-width 0.25s ease;
+    }
+    .edge-path.active {
+      opacity: 0.95;
+      stroke-width: 2.8;
+      stroke-dasharray: 8 6;
+      animation: dashFlow 0.9s linear infinite;
+    }
+    .edge-path.visited {
+      opacity: 0.56;
+      stroke-width: 2.2;
+    }
+    .edge-label-bg {
+      opacity: 0.18;
+      transition: opacity 0.25s ease;
+    }
+    .edge-label-bg.active { opacity: 0.96; }
+    .edge-label-text {
+      opacity: 0.35;
+      transition: opacity 0.25s ease;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .edge-label-text.active {
+      opacity: 1;
+      font-weight: 600;
+    }
+
+    @keyframes dashFlow {
+      from { stroke-dashoffset: 28; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <span class="dot"></span>
+        <div>
+          <h1>DataAgent Mini 整体动态流程图</h1>
+          <p>6 大数据存储分层 · 多智能体编排 · 引擎级权限隔离 · 禁网沙箱计算（离线自包含版）</p>
+        </div>
+      </div>
+
+      <div class="mode-switch">
+        <button id="btn-mode-chat" class="btn-mode active" onclick="switchMode('chat')">在线问数分析流</button>
+        <button id="btn-mode-sync" class="btn-mode" onclick="switchMode('sync')">离线元数据同步流</button>
+      </div>
+
+      <div class="controls">
+        <button class="btn" onclick="prevStep()">上一步</button>
+        <button id="btn-play" class="btn-primary" onclick="togglePlay()">暂停</button>
+        <button class="btn" onclick="nextStep()">下一步</button>
+        <button class="btn" onclick="resetFlow()">重置</button>
+        <select id="speed-select" onchange="changeSpeed(this.value)">
+          <option value="3200">慢速 (3.2s)</option>
+          <option value="2200" selected>标准 (2.2s)</option>
+          <option value="1200">快速 (1.2s)</option>
+        </select>
+        <button id="btn-theme" class="btn" onclick="toggleTheme()">深色模式</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="pills-bar">
+    <div id="step-pills" class="pills-inner"></div>
+  </div>
+
+  <main>
+    <section class="panel">
+      <div class="legend">
+        <div class="legend-items">
+          <span class="legend-item"><span class="swatch" style="background:var(--chart-1)"></span>入口/编排层</span>
+          <span class="legend-item"><span class="swatch" style="background:var(--chart-2)"></span>PostgreSQL (OLTP)</span>
+          <span class="legend-item"><span class="swatch" style="background:var(--chart-3)"></span>ES + Embedding</span>
+          <span class="legend-item"><span class="swatch" style="background:var(--chart-4)"></span>Apache Doris (OLAP)</span>
+          <span class="legend-item"><span class="swatch" style="background:var(--chart-5)"></span>Redis + Docker 沙箱</span>
+        </div>
+        <span>点击任意节点查看源码与存储明细</span>
+      </div>
+
+      <div class="canvas-wrap">
+        <svg id="flow-svg" viewBox="0 0 980 650" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--muted)" opacity="0.5" />
+            </marker>
+            <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--primary)" />
+            </marker>
+            <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--success)" />
+            </marker>
+            <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- 分层泳道 -->
+          <g opacity="0.72">
+            <rect x="14" y="14" width="952" height="122" rx="10" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4" />
+            <text x="28" y="34" font-size="12" font-weight="600" fill="var(--muted)">接入与控制面（Web UI / FastAPI / 本地配置与日志）</text>
+
+            <rect x="14" y="154" width="952" height="134" rx="10" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4" />
+            <text x="28" y="174" font-size="12" font-weight="600" fill="var(--muted)">智能体编排与执行中枢（LangGraph Planner + Specialists + 外部模型 API）</text>
+
+            <rect x="14" y="306" width="952" height="330" rx="10" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4" />
+            <text x="28" y="326" font-size="12" font-weight="600" fill="var(--muted)">多存储数据底座与计算沙箱（思维导图 1~6 全分层）</text>
+          </g>
+
+          <g id="edges-layer"></g>
+          <g id="particles-layer"></g>
+          <g id="nodes-layer"></g>
+        </svg>
+      </div>
+    </section>
+
+    <aside>
+      <div class="panel card-body">
+        <div class="row-between">
+          <span id="step-badge" class="badge">步骤 1 / 7</span>
+          <span id="step-phase" class="mono"></span>
+        </div>
+        <h2 id="step-title" class="card-title"></h2>
+        <p id="step-desc" class="card-desc"></p>
+
+        <div class="divider">
+          <div class="sub-heading">关键数据与约束</div>
+          <ul id="step-points" class="bullet-list"></ul>
+        </div>
+        <div id="step-files" class="divider chips"></div>
+      </div>
+
+      <div class="panel card-body">
+        <div class="row-between">
+          <h3 class="card-title" style="margin:0;font-size:14px;">组件详情检查器</h3>
+          <span id="inspector-tag" class="tag-pill">点击左侧节点</span>
+        </div>
+        <div id="inspector-body"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const NODES = {
+      web: {
+        id: 'web', x: 34, y: 50, w: 175, h: 68,
+        title: 'React 前端 (:7001)',
+        sub: 'X-User-ID · SSE 渲染',
+        color: 'var(--chart-1)',
+        tag: 'UI 交互层',
+        summary: 'React 19 + TypeScript + Vite + Zustand，携带 X-User-ID 请求后端，消费 SSE 流实时展示思考轨迹、SQL 摘要、图表与 HTML/MD 报告。',
+        specs: [
+          '接口代理：/api -> FastAPI :7000',
+          '流式消费：POST /api/v1/chat/stream',
+          '心跳容错：兼容 15s : keep-alive 注释帧'
+        ],
+        files: ['web/src/features/chat/hooks/useChatStream.ts', 'web/src/identity/session.ts']
+      },
+      fastapi: {
+        id: 'fastapi', x: 280, y: 50, w: 230, h: 68,
+        title: 'FastAPI 异步网关 (:7000)',
+        sub: '鉴权 · 会话草稿 · Run 互斥 · SSE 缓冲',
+        color: 'var(--chart-1)',
+        tag: '控制面',
+        summary: 'Python 3.13 + FastAPI + Uvicorn 单进程事件循环；管理 14 项 WebResources 生命周期，负责身份校验、会话并发防重入与共享 SSE 事件缓冲。',
+        specs: [
+          '缺 X-User-ID 或用户不存在直接 401',
+          '同 (user_id, conversation_id) 并发 Run 拒返 409',
+          '内存 SSE 缓存上限 512 条 / 2MB，每 15s 心跳'
+        ],
+        files: ['main.py', 'app/runtime.py', 'app/assistant/services/run.py']
+      },
+      config_log: {
+        id: 'config_log', x: 580, y: 50, w: 175, h: 68,
+        title: '6. 配置与运行日志',
+        sub: 'conf/*.yaml · .env · logs/',
+        color: 'var(--chart-6)',
+        tag: '本地文件系统',
+        summary: '唯一生效配置在 conf/app_config.yaml、conf/meta_config.yaml 与 conf/.env（明文密钥不入库）；日志按单行 JSON Lines 写入 logs/，10MB 自动滚动。',
+        specs: [
+          'Fernet 密钥、Doris/PG 密码、API Key 仅存 .env',
+          'meta_config.yaml 定义 45 张表 / 958 列 / 114 指标',
+          '全链路带 trace_id 的结构化日志'
+        ],
+        files: ['conf/app_config.yaml', 'conf/meta_config.yaml', 'app/shared/config/app_config.py']
+      },
+      sync_cli: {
+        id: 'sync_cli', x: 780, y: 50, w: 168, h: 68,
+        title: '元数据同步脚本',
+        sub: 'import_metadata --full/inc',
+        color: 'var(--chart-1)',
+        tag: '离线运维入口',
+        summary: '负责将 conf/meta_config.yaml 与 Doris 真实表结构/枚举取值同步至 PG meta 库与 ES 三大索引，支持全量清场重建与按水位增量同步。',
+        specs: [
+          '执行前抢占 Redis DB 4 互斥租约锁',
+          'Pydantic + 跨条目外键/重名强校验',
+          '按 64 条/批调 Embedding 生成向量'
+        ],
+        files: ['scripts/import_metadata.py', 'app/metadata/services/index.py']
+      },
+      planner: {
+        id: 'planner', x: 185, y: 194, w: 235, h: 74,
+        title: 'Planner 主智能体',
+        sub: 'LangGraph 状态图 · 持 Checkpoint',
+        color: 'var(--chart-1)',
+        tag: '多智能体编排',
+        summary: '基于 deepagents + langgraph，唯一持有 AsyncPostgresSaver Checkpoint 的主控图，负责拆解分析目标、委派子智能体并汇总最终结论。',
+        specs: [
+          '流式模式：stream_mode=["updates","custom","messages"]',
+          '按 thread_id (= conversation_id) 自动持久化快照',
+          '支持多轮上下文压缩与任务中断恢复'
+        ],
+        files: ['app/assistant/agents/manager.py', 'resources/assistant/planner/prompt.md']
+      },
+      specialists: {
+        id: 'specialists', x: 475, y: 194, w: 245, h: 74,
+        title: '3 个 Specialist 子图',
+        sub: 'explorer · analyst · reviewer',
+        color: 'var(--chart-1)',
+        tag: '无状态专家执行',
+        summary: '无 Checkpoint 轻量专家子图：explorer 调 recall_context 找表找指标；analyst 调 execute_sql + shell 取数建模画图；reviewer 复核口径与结论。',
+        specs: [
+          'explorer：语义检索与字段血缘发现',
+          'analyst：sqlglot 只读取数 + Python 沙箱分析',
+          'reviewer：独立审查口径一致性与数据支撑'
+        ],
+        files: ['app/assistant/agents/tools/semantic_recall.py', 'app/assistant/agents/tools/execute_sql.py', 'app/assistant/agents/tools/shell.py']
+      },
+      llm_api: {
+        id: 'llm_api', x: 765, y: 194, w: 183, h: 74,
+        title: '外部 LLM / Embedding',
+        sub: 'DeepSeek · bge-m3 (1024维)',
+        color: 'var(--chart-3)',
+        tag: '模型服务 API',
+        summary: '通过 OpenAI/DeepSeek 兼容接口提供推理能力，通过 SiliconFlow 兼容接口调用 BAAI/bge-m3 输出 1024 维稠密向量。',
+        specs: [
+          'Chat 默认模型：deepseek-flash (1M 上下文)',
+          'Embedding：BAAI/bge-m3，1024 维，超时 30s',
+          '支持按 Specialist 独立配置模型'
+        ],
+        files: ['app/assistant/agents/model_factory.py', 'app/shared/clients/embedding_client_manager.py']
+      },
+      pg_auth: {
+        id: 'pg_auth', x: 34, y: 350, w: 190, h: 76,
+        title: '2. PG 库1: auth',
+        sub: 'users · doris_query_identities',
+        color: 'var(--chart-2)',
+        tag: 'OLTP 身份权限',
+        summary: 'PostgreSQL 17 身份库：保存预定义用户与 Doris 角色映射，以及 Fernet Base64 加密的 Doris 专属只读账号密码。',
+        specs: [
+          'users.doris_role_name 外键 RESTRICT 约束',
+          '密码 Fernet 加密落库，内存解密对象 repr=False',
+          '短事务取完凭据立刻释放 PG 连接'
+        ],
+        files: ['app/identity/models/account.py', 'app/identity/models/doris.py', 'app/identity/services/credential.py']
+      },
+      pg_langgraph: {
+        id: 'pg_langgraph', x: 34, y: 452, w: 190, h: 76,
+        title: '2. PG 库3: langgraph',
+        sub: 'conversations · checkpoints',
+        color: 'var(--chart-2)',
+        tag: 'OLTP 会话与状态',
+        summary: '双套表分工：conversations 管目录/草稿/逻辑删除（带 2 个部分索引）；AsyncPostgresSaver 独立连接池管 Planner 序列化状态快照。',
+        specs: [
+          '原生 UUID + TIMESTAMPTZ',
+          'Partial Index 加速过期草稿与待删会话扫描',
+          'Checkpointer 池：autocommit=True, prepare_threshold=0'
+        ],
+        files: ['app/assistant/models/conversation.py', 'app/runtime.py']
+      },
+      pg_meta: {
+        id: 'pg_meta', x: 264, y: 350, w: 205, h: 76,
+        title: '2. PG 库2: meta',
+        sub: 'table/column/metric/关联表',
+        color: 'var(--chart-2)',
+        tag: 'OLTP 元数据真源',
+        summary: '维护 45 表、958 字段、114 指标的结构化目录；JSON 存主键/别名/样例值，JSONB 存取值索引增量水位。',
+        specs: [
+          '检索前加载全量只读 SemanticCatalog 当白名单',
+          'column_info 自引用外键描述维度表 JOIN 血缘',
+          'value_index_cursor_value (JSONB) 断点续传水位'
+        ],
+        files: ['app/metadata/models/catalog.py', 'app/metadata/repositories/postgres.py']
+      },
+      es: {
+        id: 'es', x: 264, y: 452, w: 205, h: 86,
+        title: '3. Elasticsearch (:9200)',
+        sub: 'column · metric · value (IK+HNSW)',
+        color: 'var(--chart-3)',
+        tag: '全文 + 向量召回',
+        summary: 'ES 8.19 + IK 分词：字段/指标索引支持 dis_max 五档全文 + 1024维 HNSW 向量 KNN + RRF(k=60) 融合；取值索引纯 BM25 + UUID5 幂等覆写。',
+        specs: [
+          'dynamic=False，payload 只存不索引',
+          '并发上限 8，3 倍扩召，30 条核心列 + 自动补主外键',
+          '单路超时降级 status="partial"，不中断对话'
+        ],
+        files: ['app/metadata/repositories/semantic_index.py', 'app/metadata/repositories/value_index.py', 'app/metadata/services/search.py']
+      },
+      doris: {
+        id: 'doris', x: 510, y: 350, w: 215, h: 86,
+        title: '1. Apache Doris (:9030)',
+        sub: '库 ecommerce · 45张列存 OLAP 表',
+        color: 'var(--chart-4)',
+        tag: 'OLAP 业务数仓',
+        summary: '唯一业务分析源与真实权限边界：17 维表 dim_* + 25 事实表 dwd_* + 3 桥接表 bridge_*；按角色分配独立只读账号（仅 SELECT_PRIV）。',
+        specs: [
+          'sqlglot 纯内存拦截非只读/非法 SQL',
+          '按角色复用专属连接池 + 服务端游标分批流式拉取',
+          '越权查询由 Doris 引擎拦截 (1142/1105 -> permission_denied)'
+        ],
+        files: ['scripts/bootstrap_users.py', 'app/query/services/execution_handler.py', 'app/query/repositories/doris.py']
+      },
+      redis: {
+        id: 'redis', x: 510, y: 462, w: 215, h: 76,
+        title: '4. Redis 协调与租约',
+        sub: 'DB 4 (导入锁) · DB 2 (沙箱租约)',
+        color: 'var(--chart-5)',
+        tag: '内存锁 / 短状态',
+        summary: '轻量级分布式协调：DB 4 为元数据全量/增量导入提供 String Key + TTL 互斥租约锁；DB 2 管理沙箱容器归属租约、操作短锁与维护协调。',
+        specs: [
+          'DB 4：防止多进程并发导入重置 ES/PG 索引',
+          'DB 2：支持 SANDBOX_REDIS_URL 覆盖，协调容器复用',
+          '全量 TTL 兜底，进程崩溃自动释放防死锁'
+        ],
+        files: ['conf/app_config.yaml', 'app/sandbox/manager.py']
+      },
+      sandbox: {
+        id: 'sandbox', x: 755, y: 350, w: 193, h: 188,
+        title: '5. Docker 禁网沙箱',
+        sub: 'NETWORK_MODE=none · 持久卷 /data',
+        color: 'var(--chart-5)',
+        tag: '安全计算与产物持久化',
+        summary: '按 user_id 隔离禁网容器与持久数据卷，按 conversation_id 隔离工作目录 /data/<cid> 与执行 UID；承接查询 CSV 与 Python 分析产物。',
+        specs: [
+          '彻底断网，杜绝脚本外泄数据或内网探测',
+          '查询结果流式直写 CSV，不把百万行塞给 LLM',
+          '产出脚本 .py、图表 PNG、报告 HTML/MD 供附件下载'
+        ],
+        files: ['app/sandbox/manager.py', 'app/assistant/api/attachments.py']
+      },
+      bottom_note: {
+        id: 'bottom_note', x: 34, y: 562, w: 914, h: 52,
+        title: '核心架构原则：职责分层解耦 · 权限下沉引擎 · 事务短平快 · 计算禁网隔离',
+        sub: 'OLAP (Doris) / OLTP (PG 3库) / 检索 (ES) / 协调 (Redis) / 产物 (Docker卷) 各司其职',
+        color: 'var(--muted)',
+        tag: '全局约束',
+        summary: '所有确定性规则（鉴权、只读校验、表级权限、并发互斥、容器隔离、失败降级）均由代码与底层引擎强制保证，不依赖 LLM Prompt 软约束。',
+        specs: [
+          'PG 短事务原则：解密凭据/加载目录后立刻释放连接，绝不跨慢查询持锁',
+          '权限最小化：Doris 仅授 SELECT_PRIV + Workload Group',
+          '可观测性：全流程 trace_id + JSON Lines 滚动日志'
+        ],
+        files: ['ARCHITECTURE.md', '思维导图.svg']
+      }
+    };
+
+    const EDGES = {
+      e_web_api:       { from: 'web', to: 'fastapi', d: 'M 209 78 L 280 78', label: 'POST /chat/stream', lx: 244, ly: 66 },
+      e_api_web_sse:   { from: 'fastapi', to: 'web', d: 'M 280 96 L 209 96', label: 'SSE 事件流 / 附件', lx: 244, ly: 112, color: 'var(--success)' },
+      e_api_auth:      { from: 'fastapi', to: 'pg_auth', d: 'M 330 118 C 330 148, 129 148, 129 350', label: 'X-User-ID 鉴权', lx: 112, ly: 256 },
+      e_api_conv:      { from: 'fastapi', to: 'pg_langgraph', d: 'M 355 118 C 355 162, 70 162, 70 452', label: '草稿转正式 / 标题', lx: 76, ly: 318 },
+      e_api_planner:   { from: 'fastapi', to: 'planner', d: 'M 395 118 L 395 156 L 302 156 L 302 194', label: '后台 Run 启动', lx: 356, ly: 149 },
+      e_planner_ckpt:  { from: 'planner', to: 'pg_langgraph', d: 'M 235 268 L 235 490 L 224 490', label: 'Checkpoint 读写', lx: 196, ly: 438 },
+      e_planner_spec:  { from: 'planner', to: 'specialists', d: 'M 420 231 L 475 231', label: '委派子图', lx: 447, ly: 220 },
+      e_spec_llm:      { from: 'specialists', to: 'llm_api', d: 'M 720 220 L 765 220', label: '推理 / 向量化', lx: 742, ly: 209 },
+      e_spec_pg_meta:  { from: 'specialists', to: 'pg_meta', d: 'M 520 268 L 520 318 L 366 318 L 366 350', label: '1) 读全量目录白名单', lx: 430, ly: 312 },
+      e_spec_es:       { from: 'specialists', to: 'es', d: 'M 545 268 L 545 330 L 490 330 L 490 495 L 469 495', label: '2) BM25+KNN RRF', lx: 486, ly: 442 },
+      e_spec_pg_auth:  { from: 'specialists', to: 'pg_auth', d: 'M 495 268 L 495 296 L 185 296 L 185 350', label: '短事务解密 Doris 凭据', lx: 312, ly: 290 },
+      e_spec_doris:    { from: 'specialists', to: 'doris', d: 'M 617 268 L 617 350', label: 'sqlglot + 角色只读查询', lx: 620, ly: 314 },
+      e_doris_sandbox: { from: 'doris', to: 'sandbox', d: 'M 725 393 L 755 393', label: '流式 CSV', lx: 740, ly: 382 },
+      e_spec_redis:    { from: 'specialists', to: 'redis', d: 'M 675 268 L 675 335 L 738 335 L 738 500 L 725 500', label: 'DB2 沙箱租约锁', lx: 734, ly: 454 },
+      e_spec_sandbox:  { from: 'specialists', to: 'sandbox', d: 'M 700 268 L 700 322 L 850 322 L 850 350', label: 'shell 执行脚本/出图', lx: 848, ly: 314 },
+      e_api_log:       { from: 'fastapi', to: 'config_log', d: 'M 510 84 L 580 84', label: '配置/JSON日志', lx: 545, ly: 74 },
+
+      e_sync_cfg:      { from: 'sync_cli', to: 'config_log', d: 'M 780 84 L 755 84', label: '读 YAML', lx: 767, ly: 72 },
+      e_sync_redis:    { from: 'sync_cli', to: 'redis', d: 'M 895 118 L 895 554 L 617 554 L 617 538', label: '抢占 DB4 互斥租约锁', lx: 760, ly: 548 },
+      e_sync_doris:    { from: 'sync_cli', to: 'doris', d: 'M 864 118 L 864 166 L 642 166 L 642 350', label: '核验表结构/采样/拉取值', lx: 752, ly: 160 },
+      e_sync_pg_meta:  { from: 'sync_cli', to: 'pg_meta', d: 'M 835 118 L 835 148 L 415 148 L 415 350', label: '落库目录 + 推进 JSONB 水位', lx: 580, ly: 142 },
+      e_sync_llm:      { from: 'sync_cli', to: 'llm_api', d: 'M 864 118 L 864 194', label: '64条/批 bge-m3', lx: 904, ly: 152 },
+      e_sync_es:       { from: 'sync_cli', to: 'es', d: 'M 810 118 L 810 180 L 450 180 L 450 452', label: 'UUID5 幂等 bulk + refresh', lx: 432, ly: 274 }
+    };
+
+    const SCENARIOS = {
+      chat: {
+        name: '在线问数分析流',
+        steps: [
+          {
+            phase: 'Stage 1 · 接入与鉴权',
+            title: '前端发起提问，FastAPI 查 PG auth 完成身份校验',
+            desc: '用户在 React 前端输入业务问题，请求携带 X-User-ID 经代理打到 FastAPI；网关查 PG auth.users 验证用户合法性并注入身份上下文，同时记录带 trace_id 的结构化日志。',
+            nodes: ['web', 'fastapi', 'pg_auth', 'config_log'],
+            edges: ['e_web_api', 'e_api_auth', 'e_api_log'],
+            points: [
+              '缺省 X-User-ID 或用户不存在直接返回 RFC 9457 401 错误',
+              '配置与密钥来自 conf/app_config.yaml 与 conf/.env',
+              '请求进入 CORS -> trace -> router 中间件链'
+            ],
+            files: ['main.py', 'app/identity/api/dependencies.py']
+          },
+          {
+            phase: 'Stage 2 · 会话与并发受理',
+            title: '草稿转正式会话 + 登记后台 Run（防并发冲突）',
+            desc: 'ConversationTurnService 在短事务内校验 PG langgraph.conversations 归属、将草稿转为正式会话并写入前 64 字即时标题；随后校验同一会话无正在运行的 Run，启动后台异步任务。',
+            nodes: ['fastapi', 'pg_langgraph', 'planner'],
+            edges: ['e_api_conv', 'e_api_planner'],
+            points: [
+              '同一 (user_id, conversation_id) 若已有活跃 Run，立即返回 409',
+              '后台 Run 写入共享内存事件缓存（上限 512 条 / 2MB）',
+              '异步投递独立后台任务生成高质量会话标题'
+            ],
+            files: ['app/assistant/services/conversation.py', 'app/assistant/services/run.py']
+          },
+          {
+            phase: 'Stage 3 · 主控编排与状态加载',
+            title: 'Planner 加载 LangGraph Checkpoint 并拆解任务',
+            desc: 'AgentManager 装配 Planner 主图与 3 个无 Checkpoint 的 Specialist 子图；Planner 从 PG langgraph 读取该会话的历史状态快照，调用 LLM 规划执行步骤并委派 explorer。',
+            nodes: ['planner', 'pg_langgraph', 'specialists', 'llm_api'],
+            edges: ['e_planner_ckpt', 'e_planner_spec', 'e_spec_llm'],
+            points: [
+              'Checkpointer 使用独立 psycopg_pool（autocommit=True, prepare_threshold=0）',
+              '仅 Planner 持久化 Checkpoint，子图轻量执行不膨胀状态库',
+              '采用 astream(stream_mode=["updates","custom","messages"]) 实时推送进度'
+            ],
+            files: ['app/assistant/agents/manager.py', 'app/runtime.py']
+          },
+          {
+            phase: 'Stage 4 · 语义召回 (recall_context)',
+            title: 'explorer 联动 PG meta + Embedding + ES 混合 RRF 召回',
+            desc: 'explorer 提取业务关键词，先用短事务从 PG meta 加载全量目录白名单，再并发调用 bge-m3 向量化与 ES 三索引（全文 dis_max 五档加权 + 向量 HNSW KNN + 取值 BM25），经 RRF(k=60) 融合并自动补全主外键。',
+            nodes: ['specialists', 'pg_meta', 'llm_api', 'es'],
+            edges: ['e_spec_pg_meta', 'e_spec_llm', 'e_spec_es'],
+            points: [
+              '并发上限 8、3 倍扩召，核心字段上限 30 列，主外键不占名额',
+              'terms(resource_key) 前置白名单过滤，杜绝 ES 脏数据透出',
+              '单路 ES 或 Embedding 故障降级为 status="partial"，不中断对话'
+            ],
+            files: ['app/metadata/services/search.py', 'app/metadata/repositories/semantic_index.py']
+          },
+          {
+            phase: 'Stage 5 · 只读取数 (execute_sql)',
+            title: 'analyst 解密角色凭据 → sqlglot 校验 → Doris 角色池流式取数',
+            desc: 'analyst 编写分析 SQL 后触发三段式流水线：1) 短事务从 PG auth 解密该用户对应的 Doris 角色账号密码；2) sqlglot 纯内存拦截非只读/非法 SQL；3) 走角色专属连接池流式拉取 Doris ecommerce 数据。',
+            nodes: ['specialists', 'pg_auth', 'doris'],
+            edges: ['e_spec_pg_auth', 'e_spec_doris'],
+            points: [
+              '权限边界在 Doris 引擎原生 RBAC（admin 全库 / growth 16表 / supply_chain 15表）',
+              '流式游标 stream_results + yield_per 分批拉取，取消时 invalidate 丢弃脏连接',
+              '越权查询被 Doris 拒绝 (1142/1105)，统一翻译为 permission_denied'
+            ],
+            files: ['app/query/services/execution_handler.py', 'app/query/repositories/doris.py']
+          },
+          {
+            phase: 'Stage 6 · 结果落盘与禁网沙箱计算 (shell)',
+            title: 'Redis DB 2 协调沙箱租约，CSV 落盘 /data 并在禁网容器分析',
+            desc: '查询结果流式直写用户专属 Docker 持久数据卷 /data/<conversation_id> 下的 CSV；analyst 通过 Redis DB 2 租约获取禁网分析容器，执行 Python 脚本完成归因计算、绘制 PNG 图表并生成 HTML/MD 报告。',
+            nodes: ['specialists', 'doris', 'redis', 'sandbox'],
+            edges: ['e_doris_sandbox', 'e_spec_redis', 'e_spec_sandbox'],
+            points: [
+              '容器 NETWORK_MODE="none" 彻底断网，按 user_id 隔离卷、按会话隔离目录与 UID',
+              'LLM 只看 CSV 列信息、总行数与预览样例，避免海量数据撑爆上下文',
+              'Redis DB 2 维护沙箱归属租约与短锁，支持容器安全复用与空闲回收'
+            ],
+            files: ['app/sandbox/manager.py', 'app/assistant/agents/tools/shell.py']
+          },
+          {
+            phase: 'Stage 7 · 审查、快照落盘与 SSE 流式交付',
+            title: 'reviewer 复核 → Planner 写回 Checkpoint → SSE 推送至前端',
+            desc: 'reviewer 独立核验计算口径与数据支撑后，Planner 汇总最终回答并把完整对话轨迹写入 PG langgraph Checkpoint；FastAPI 持续通过 SSE 向前端推送文本与产物附件链接。',
+            nodes: ['specialists', 'planner', 'pg_langgraph', 'fastapi', 'web'],
+            edges: ['e_planner_spec', 'e_planner_ckpt', 'e_api_web_sse'],
+            points: [
+              'SSE 流每 15 秒无新事件发送 : keep-alive 心跳防止代理断连',
+              '图表 PNG / 报告 HTML·MD 经 /api/v1/chat/attachment 按会话鉴权读取',
+              '整轮结束后 Run 状态归档，释放并发占位'
+            ],
+            files: ['app/assistant/api/chat.py', 'app/assistant/api/attachments.py']
+          }
+        ]
+      },
+      sync: {
+        name: '离线元数据同步流',
+        steps: [
+          {
+            phase: 'Sync 1 · 抢占分布式互斥锁',
+            title: '读取 YAML 配置并抢占 Redis DB 4 互斥租约锁',
+            desc: '运行 scripts/import_metadata.py 时，先向 Redis DB 4 申请 String Key + TTL 租约锁，确保同一时刻只有一个全量或增量同步进程在修改元数据目录与 ES 索引。',
+            nodes: ['sync_cli', 'config_log', 'redis'],
+            edges: ['e_sync_cfg', 'e_sync_redis'],
+            points: [
+              '全量与增量导入共用同一把 Redis DB 4 租约锁',
+              'YAML 经过 UTF-8 解码、Pydantic 结构校验与跨条目重名/外键引用校验',
+              '异常退出靠 TTL 自动释放锁，避免死锁'
+            ],
+            files: ['scripts/import_metadata.py', 'app/metadata/services/index.py']
+          },
+          {
+            phase: 'Sync 2 · 核验数仓与落库 PG meta',
+            title: '联动 Doris 核验表结构、采样样例值并写入 PG meta',
+            desc: '连接 Doris ecommerce 校验 45 张表及 958 个字段真实存在并拉取真实类型与最多 10 条稳定排序样例值，随后将 table_info / column_info / metric_info / column_metric 落库 PG meta。',
+            nodes: ['sync_cli', 'doris', 'pg_meta'],
+            edges: ['e_sync_doris', 'e_sync_pg_meta'],
+            points: [
+              '样例值经 serialize_column_examples 处理 date/Decimal 并按字符串稳定排序',
+              'PG meta 是所有检索召回的唯一结构化真源',
+              '增量模式仅读取 PG 中保存的 JSONB 游标水位，不重建目录表'
+            ],
+            files: ['app/metadata/repositories/source_doris.py', 'app/metadata/models/catalog.py']
+          },
+          {
+            phase: 'Sync 3 · 拆分语义文本与批量向量化',
+            title: 'name/alias/description 摊平去重，64 条/批调 bge-m3',
+            desc: '将字段和指标的名称、别名、描述拆分为“一段文本一条文档”（958 字段摊平为 2163 条文本），Unicode NFC 规范化去重后，按 64 条/批调用 SiliconFlow bge-m3 生成 1024 维稠密向量。',
+            nodes: ['sync_cli', 'llm_api'],
+            edges: ['e_sync_llm'],
+            points: [
+              '重复文本按 name > alias > description 优先级保留',
+              'zip(..., strict=True) 强制校验文本与返回向量数量一一对应',
+              '枚举取值（data-agent-value）不做向量化，省成本且字面更准'
+            ],
+            files: ['app/metadata/services/index.py']
+          },
+          {
+            phase: 'Sync 4 · ES 幂等写入与水位推进',
+            title: 'UUID5 确定性 ID 批量写入 ES，全部成功后推进 PG 水位',
+            desc: '全量模式先 reset_index() 清场再 bulk 写入 data-agent-column / metric / value；增量模式仅 ensure_index() 并按 Doris 游标拉取新增取值，靠 UUID5 确定性 _id 幂等覆写，最后统一 refresh 并更新 PG JSONB 水位。',
+            nodes: ['sync_cli', 'doris', 'es', 'pg_meta'],
+            edges: ['e_sync_doris', 'e_sync_es', 'e_sync_pg_meta'],
+            points: [
+              'bulk(refresh=False) 提升吞吐，全部批次成功后统一 indices.refresh()',
+              '任一条目写入失败立即抛 RuntimeError 中断，PG 水位不推进',
+              '下次重跑从原水位继续，保证断点续传不丢不重'
+            ],
+            files: ['app/metadata/repositories/semantic_index.py', 'app/metadata/repositories/value_index.py']
+          }
+        ]
+      }
+    };
+
+    let currentMode = 'chat';
+    let currentStep = 0;
+    let isPlaying = true;
+    let speedMs = 2200;
+    let playTimer = null;
+    let selectedNodeId = 'fastapi';
+    const svgNS = 'http://www.w3.org/2000/svg';
+
+    function initSVG() {
+      const edgesLayer = document.getElementById('edges-layer');
+      const nodesLayer = document.getElementById('nodes-layer');
+      edgesLayer.innerHTML = '';
+      nodesLayer.innerHTML = '';
+
+      Object.entries(EDGES).forEach(([id, e]) => {
+        const g = document.createElementNS(svgNS, 'g');
+        g.setAttribute('data-edge', id);
+
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('id', `path-${id}`);
+        path.setAttribute('d', e.d);
+        path.setAttribute('class', 'edge-path');
+        path.setAttribute('stroke', e.color || 'var(--primary)');
+        path.setAttribute('marker-end', 'url(#arrow-dim)');
+        g.appendChild(path);
+
+        const labelLen = e.label.length * 7.2 + 14;
+        const rect = document.createElementNS(svgNS, 'rect');
+        rect.setAttribute('id', `label-bg-${id}`);
+        rect.setAttribute('x', e.lx - labelLen / 2);
+        rect.setAttribute('y', e.ly - 10);
+        rect.setAttribute('width', labelLen);
+        rect.setAttribute('height', 19);
+        rect.setAttribute('rx', 4);
+        rect.setAttribute('fill', 'var(--card)');
+        rect.setAttribute('stroke', 'var(--border)');
+        rect.setAttribute('class', 'edge-label-bg');
+        g.appendChild(rect);
+
+        const text = document.createElementNS(svgNS, 'text');
+        text.setAttribute('id', `label-tx-${id}`);
+        text.setAttribute('x', e.lx);
+        text.setAttribute('y', e.ly + 3);
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('fill', 'var(--fg)');
+        text.setAttribute('class', 'edge-label-text');
+        text.textContent = e.label;
+        g.appendChild(text);
+
+        edgesLayer.appendChild(g);
+      });
+
+      Object.values(NODES).forEach((n) => {
+        const g = document.createElementNS(svgNS, 'g');
+        g.setAttribute('id', `node-${n.id}`);
+        g.setAttribute('class', 'node-card');
+        g.addEventListener('click', () => selectNode(n.id));
+
+        const rect = document.createElementNS(svgNS, 'rect');
+        rect.setAttribute('x', n.x);
+        rect.setAttribute('y', n.y);
+        rect.setAttribute('width', n.w);
+        rect.setAttribute('height', n.h);
+        rect.setAttribute('rx', 9);
+        rect.setAttribute('fill', 'var(--card)');
+        rect.setAttribute('stroke', n.color);
+        rect.setAttribute('stroke-width', '1.5');
+        rect.setAttribute('class', 'node-rect');
+        g.appendChild(rect);
+
+        const bar = document.createElementNS(svgNS, 'rect');
+        bar.setAttribute('x', n.x);
+        bar.setAttribute('y', n.y);
+        bar.setAttribute('width', n.w);
+        bar.setAttribute('height', 5);
+        bar.setAttribute('rx', 2);
+        bar.setAttribute('fill', n.color);
+        bar.setAttribute('opacity', '0.9');
+        g.appendChild(bar);
+
+        const title = document.createElementNS(svgNS, 'text');
+        title.setAttribute('x', n.x + n.w / 2);
+        title.setAttribute('y', n.y + (n.h > 100 ? 44 : 30));
+        title.setAttribute('text-anchor', 'middle');
+        title.setAttribute('font-size', '13');
+        title.setAttribute('font-weight', '600');
+        title.setAttribute('fill', 'var(--fg)');
+        title.textContent = n.title;
+        g.appendChild(title);
+
+        const sub = document.createElementNS(svgNS, 'text');
+        sub.setAttribute('x', n.x + n.w / 2);
+        sub.setAttribute('y', n.y + (n.h > 100 ? 68 : 50));
+        sub.setAttribute('text-anchor', 'middle');
+        sub.setAttribute('font-size', '12');
+        sub.setAttribute('fill', 'var(--muted)');
+        sub.textContent = n.sub;
+        g.appendChild(sub);
+
+        if (n.id === 'sandbox') {
+          ['• 卷隔离：按 user_id', '• 目录隔离：/data/<cid>', '• 产物：CSV / .py / PNG / HTML'].forEach((line, idx) => {
+            const t = document.createElementNS(svgNS, 'text');
+            t.setAttribute('x', n.x + 16);
+            t.setAttribute('y', n.y + 106 + idx * 24);
+            t.setAttribute('font-size', '12');
+            t.setAttribute('fill', 'var(--muted)');
+            t.textContent = line;
+            g.appendChild(t);
+          });
+        }
+
+        nodesLayer.appendChild(g);
+      });
+    }
+
+    function renderParticles(activeEdgeIds) {
+      const layer = document.getElementById('particles-layer');
+      layer.innerHTML = '';
+      activeEdgeIds.forEach((edgeId) => {
+        const edge = EDGES[edgeId];
+        if (!edge) return;
+        const color = edge.color || 'var(--primary)';
+        [0, 0.75].forEach((beginSec) => {
+          const circle = document.createElementNS(svgNS, 'circle');
+          circle.setAttribute('r', '4.2');
+          circle.setAttribute('fill', color);
+          circle.setAttribute('filter', 'url(#glow)');
+          const anim = document.createElementNS(svgNS, 'animateMotion');
+          anim.setAttribute('dur', '1.5s');
+          anim.setAttribute('begin', `${beginSec}s`);
+          anim.setAttribute('repeatCount', 'indefinite');
+          anim.setAttribute('path', edge.d);
+          circle.appendChild(anim);
+          layer.appendChild(circle);
+        });
+      });
+    }
+
+    function renderStepPills() {
+      const steps = SCENARIOS[currentMode].steps;
+      const container = document.getElementById('step-pills');
+      container.innerHTML = '';
+      steps.forEach((s, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'pill' + (idx === currentStep ? ' active' : idx < currentStep ? ' done' : '');
+        btn.textContent = `${idx + 1}. ${s.phase.split('·')[1]?.trim() || s.phase}`;
+        btn.onclick = () => { currentStep = idx; renderFrame(); };
+        container.appendChild(btn);
+      });
+    }
+
+    function renderFrame() {
+      const scenario = SCENARIOS[currentMode];
+      const step = scenario.steps[currentStep];
+      const visitedEdges = new Set();
+      for (let i = 0; i < currentStep; i++) scenario.steps[i].edges.forEach((e) => visitedEdges.add(e));
+      const activeNodes = new Set(step.nodes);
+      const activeEdges = new Set(step.edges);
+
+      Object.keys(NODES).forEach((id) => {
+        const el = document.getElementById(`node-${id}`);
+        if (!el) return;
+        el.classList.remove('active', 'dimmed', 'selected');
+        if (id === 'bottom_note') return;
+        el.classList.add(activeNodes.has(id) ? 'active' : 'dimmed');
+        if (id === selectedNodeId) el.classList.add('selected');
+      });
+
+      const modeEdges = new Set(scenario.steps.flatMap((s) => s.edges));
+      Object.entries(EDGES).forEach(([id, e]) => {
+        const group = document.querySelector(`[data-edge="${id}"]`);
+        const path = document.getElementById(`path-${id}`);
+        const bg = document.getElementById(`label-bg-${id}`);
+        const tx = document.getElementById(`label-tx-${id}`);
+        if (!group || !path) return;
+        if (!modeEdges.has(id)) { group.style.display = 'none'; return; }
+        group.style.display = '';
+        path.classList.remove('active', 'visited');
+        bg.classList.remove('active');
+        tx.classList.remove('active');
+
+        if (activeEdges.has(id)) {
+          path.classList.add('active');
+          bg.classList.add('active');
+          tx.classList.add('active');
+          path.setAttribute('marker-end', e.color === 'var(--success)' ? 'url(#arrow-green)' : 'url(#arrow-active)');
+        } else if (visitedEdges.has(id)) {
+          path.classList.add('visited');
+          path.setAttribute('marker-end', 'url(#arrow-dim)');
+        } else {
+          path.setAttribute('marker-end', 'url(#arrow-dim)');
+        }
+      });
+
+      renderParticles(step.edges);
+      renderStepPills();
+
+      document.getElementById('step-badge').textContent = `步骤 ${currentStep + 1} / ${scenario.steps.length}`;
+      document.getElementById('step-phase').textContent = step.phase;
+      document.getElementById('step-title').textContent = step.title;
+      document.getElementById('step-desc').textContent = step.desc;
+      document.getElementById('step-points').innerHTML = step.points.map((p) => `<li>${p}</li>`).join('');
+      document.getElementById('step-files').innerHTML = step.files.map((f) => `<span class="chip">${f}</span>`).join('');
+
+      if (step.nodes.length > 0 && !activeNodes.has(selectedNodeId)) {
+        selectNode(step.nodes[step.nodes.length - 1], false);
+      }
+    }
+
+    function selectNode(nodeId, updateHighlight = true) {
+      const node = NODES[nodeId];
+      if (!node) return;
+      selectedNodeId = nodeId;
+      if (updateHighlight) {
+        Object.keys(NODES).forEach((id) => {
+          const el = document.getElementById(`node-${id}`);
+          if (el) el.classList.toggle('selected', id === nodeId);
+        });
+      }
+      document.getElementById('inspector-tag').textContent = node.tag;
+      document.getElementById('inspector-body').innerHTML = `
+        <div class="card-title" style="font-size:14px;margin-bottom:6px;">${node.title}</div>
+        <p class="card-desc">${node.summary}</p>
+        <div class="divider">
+          <div class="sub-heading">工程实现细节</div>
+          <ul class="bullet-list">${node.specs.map((s) => `<li>${s}</li>`).join('')}</ul>
+        </div>
+        <div class="divider chips">${node.files.map((f) => `<span class="chip">${f}</span>`).join('')}</div>
+      `;
+    }
+
+    function startTimer() {
+      stopTimer();
+      if (!isPlaying) return;
+      playTimer = setInterval(() => {
+        currentStep = (currentStep + 1) % SCENARIOS[currentMode].steps.length;
+        renderFrame();
+      }, speedMs);
+    }
+    function stopTimer() {
+      if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    }
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      document.getElementById('btn-play').textContent = isPlaying ? '暂停' : '继续播放';
+      if (isPlaying) startTimer(); else stopTimer();
+    }
+    function nextStep() {
+      currentStep = (currentStep + 1) % SCENARIOS[currentMode].steps.length;
+      renderFrame();
+      if (isPlaying) startTimer();
+    }
+    function prevStep() {
+      const n = SCENARIOS[currentMode].steps.length;
+      currentStep = (currentStep - 1 + n) % n;
+      renderFrame();
+      if (isPlaying) startTimer();
+    }
+    function resetFlow() {
+      currentStep = 0;
+      renderFrame();
+      if (isPlaying) startTimer();
+    }
+    function changeSpeed(val) {
+      speedMs = Number(val) || 2200;
+      if (isPlaying) startTimer();
+    }
+    function switchMode(mode) {
+      currentMode = mode;
+      currentStep = 0;
+      document.getElementById('btn-mode-chat').classList.toggle('active', mode === 'chat');
+      document.getElementById('btn-mode-sync').classList.toggle('active', mode === 'sync');
+      renderFrame();
+      if (isPlaying) startTimer();
+    }
+    function toggleTheme() {
+      const dark = document.documentElement.classList.toggle('dark');
+      document.getElementById('btn-theme').textContent = dark ? '浅色模式' : '深色模式';
+    }
+
+    initSVG();
+    selectNode('fastapi', false);
+    switchMode('chat');
+  </script>
+</body>
+</html>

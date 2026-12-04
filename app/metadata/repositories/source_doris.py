@@ -8,13 +8,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
+# 【Doris 业务数据源仓储】提供对 Doris 数仓表结构、主键、样例值与字段去重取值的只读访问能力（AsyncConnection -> Doris 元数据与取值读取接口）。
 class SourceDorisRepo:
     """读取 Doris 表结构、样例和字段取值：只读，不写 Doris。"""
 
+    # 【初始化 Doris 仓储】绑定外部传入的只读异步数据库连接（AsyncConnection -> SourceDorisRepo 实例）。
     def __init__(self, connection: AsyncConnection) -> None:
         """绑定只用于读取业务数据的 Doris 连接。"""
         self._connection = connection
 
+    # 【校验源表是否存在】查询 information_schema.tables 判断当前库中是否存在目标表（table_name -> 布尔值）。
     async def table_exists(self, table_name: str) -> bool:
         """判断当前 Doris 数据库中是否存在指定表。
         实现步骤：
@@ -41,6 +44,7 @@ class SourceDorisRepo:
         # scalar() 拿到exists返回的0/1，转布尔判断是否存在
         return bool(result.scalar())
 
+    # 【获取逻辑主键列】查询 information_schema.columns 提取按定义顺序排列的 Doris UNIQUE KEY 列名（table_name -> 主键列名列表）。
     async def get_primary_key_columns(self, table_name: str) -> list[str]:
         """按定义顺序获取 Doris UNIQUE KEY 字段作为逻辑主键。
         Doris 没有 InnoDB 那种主键，业务上用 UNIQUE KEY 作为唯一标识列。
@@ -68,6 +72,7 @@ class SourceDorisRepo:
         # 用 result.fetchall() 会拿到 [('order_id',),('sku_id',)]，类型就不符了
         return list(result.scalars().fetchall())
 
+    # 【获取表字段类型映射】查询 information_schema.columns 返回该表全部列名到真实数据类型的映射（table_name -> {列名: 类型} 字典）。
     async def get_column_types(self, table_name: str) -> dict[str, str]:
         """获取表的字段类型，返回 {字段名:字段类型} 的字典。
         实现步骤：
@@ -93,6 +98,7 @@ class SourceDorisRepo:
         # fetchall 逐行给元组 ('date_key','int(11)')，按 [0][1] 拆成字典
         return {row[0]: row[1] for row in result.fetchall()}
 
+    # 【采样表字段样例值】一次读取至多 limit 行数据，为指定各列提取去重后的非空样例值（table_name/column_names/limit -> {列名: 样例值列表} 字典）。
     async def get_table_columns_sample_values(
         self,
         table_name: str,
@@ -132,6 +138,7 @@ class SourceDorisRepo:
                     column_values[c].append(val)
         return column_values
 
+    # 【获取取值同步上界水位】查询目标表游标列当前最大值以锁定本轮同步上界（table_name/cursor_column -> 最大水位值或 None）。
     async def get_value_sync_upper_bound(
         self,
         table_name: str,
@@ -154,6 +161,7 @@ class SourceDorisRepo:
         # 没有数据时max返回None，上层可以判断空表
         return result.scalar()
 
+    # 【全量流式读取字段取值】对指定列执行 select distinct 并按批次流式产出取值，避免大表内存溢出（table_name/column_name/batch_size -> 异步产出取值批次列表）。
     async def iter_column_value_batches(
         self,
         table_name: str,
@@ -182,6 +190,7 @@ class SourceDorisRepo:
         async for values in result.partitions(batch_size):
             yield list(values)
 
+    # 【增量流式读取变更取值】按左开右闭水位窗口 (lower_bound, upper_bound] 流式分批拉取字段去重值（表/列/游标列/上下界/batch_size -> 异步产出增量取值批次）。
     async def iter_changed_column_value_batches(
         self,
         table_name: str,  # 表名
@@ -223,6 +232,7 @@ class SourceDorisRepo:
         async for values in result.partitions(batch_size):
             yield list(values)
 
+    # 【安全转义数据库标识符】校验表名或列名非空且无空字节后按数据库方言加反引号转义，防止 SQL 注入（identifier -> 转义后的安全标识符字符串）。
     def _quote_identifier(self, identifier: str) -> str:
         """使用当前数据库方言安全引用标识符：表名、列名可能含关键字或特殊字符。
         重点：表名列名标识符不能用参数绑定，只能用方言自带的quote_identifier转义，防止SQL注入。

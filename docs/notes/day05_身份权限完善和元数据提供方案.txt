@@ -1,0 +1,179 @@
+
+
+1. 回顾前期步骤和初始化数据操作
+2. 项目搭建
+3. 权限设计和实现
+   3.1 项目权限需求
+
+       需求1:  [当前项目实现] agent -> sql -> 查询 -> 数据库仓库 -> 确保sql在可执行的范围内(库/表)进行查询! 越权(超过了查询的权限)我们如何处理!
+       需求2:  账号 ->  agent -> sql -> 查的表范围是不确定 (不写)
+
+
+   3.2 项目权限设计详解
+       sql执行权限:
+            第一道: sql语法检查            ---  agent -> 查询工具 -> 检查sql代码 [9个章节]
+            第二道: 获取当前系统登录的用户账号 -> 转成对应角色 -> doris账号  --- 01 身份和权限要实现!
+            第三道: 执行sql,利用doris的能力进行权限检查   --- agent -> 调用工具 -> 执行sql -> 1142异常 [12章节]
+       优化点:
+            1. 粒度问题   表 -> 列 粒度 -> doris实现
+            2. 共用角色   多个账号 -> 一个角色 -> 日志输出要同时输出角色+账号 确保动作可追溯性
+            3. 失败才知道  doris只有执行sql才知道我们是否有权限! 优化在执行之前缓存权限(角色和表的关系)前置检查!
+            4. 系统账号密码固定 使用账号进行认证,同时没有轮换能力! 一直是一个账号不安全!  token技术可以定时的切换验证标识!  token 5
+       越界了怎么办:
+            第一道检查 sql语法错误 -> 给机会 -> 提示词 agent依然可以再次优化以及提供错误信息!!
+            第三道/第四道 检查账号没有对应的权限(表/列), 如实反馈agent , 提示词中强调, 要把错误信息返回给前端和用户!
+
+   3.3 单接口介绍(查询用户列表)
+
+        实现查询用户列表(users 系统账号)接口
+        登录以后(选中了具体的用户)每次请求的时候会在请求中携带users的用户id -> 转成用户对象 (users)
+        实现系统账号(人)查询对应doris的凭证的业务 [本次不调用 agent -> execute_sql() ]  (user / role_doris)
+
+   3.4 关联表和实体类设计
+
+        doris_query_identities  角色 + doris账号和密文
+        users 系统的账号信息  id  系统账号  角色
+
+        1. 公司来了新人 -> users -> 添加数据 分配角色
+        2. 公司开了一个新部门 -> doris_query_identities -> 角色 -> 权限
+
+        doris_query_identities 关联的实体类  app/identity/models/doris.py   实体类 | @dataclass普通类 [doris账号和密码]
+        user 关联的实体类  app/identity/models/account.py
+
+   3.5 接口实体类设计
+       identity/api/schemas.py  class UserResponse(BaseModel):
+
+   3.6 持久层实现
+       app/identity/repositories/identity.py
+   3.7 服务层实现
+       app/identity/services/credential.py
+       app/identity/services/identity.py  [3个方法  1. 异常处理流程 2.异常区分 (接口 | agent)]
+
+
+   3.9 项目资源初始化和装配设计
+       步骤1:  app/runtime.py   -  fastapi生命周期钩子(函数)    全局单例初始化 14个对象 / 14个对象释放
+       步骤2:  app/dependencies.py  ->  fastapi Depends 是所有业务都可能需要的对象 web_resources 14
+       步骤3:  app/identity/api/dependencies.py -> 当前业务的两个依赖管理 service user
+       步骤4:  app/identity/api/router.py
+       步骤5:  main.py  [1. fastapi  2. 挂载router  3. 调用初始化工作(初始化,不需要管理销毁) 4. 挂载周期方法 5. 启动运行 ]
+
+   3.10 标准web层接口实现
+
+        路径配置:  方案1: @fastapi对象.get / post (...)     不能提前公共前缀   /x/x/x 完整路径
+                  方案2:  @router.get / post(.... )     挂公共前缀   prefix ="/x"    router挂载到fastapi对象
+                  @router.get("",description="获取系统账号用户列表",response_model=list[UserResponse])
+        响应类型转化:
+                  router 目标的数据A   代码中提供B   B -> A  return A
+                  方案1: 自己手动数据 A(b.属性)   属性过多,代码就很复杂
+                  方案2: A(BaseModel)    a  =  A.model_validate(b)  return a    前提: model_config = ConfigDict(from_attributes=True)
+                  方案3: A(BaseModel)  + response_model=A   return b   自动转化   前提: model_config = ConfigDict(from_attributes=True)  response_model = 单个目标类型
+   3.11 检查和数据准备以及启动
+        数据准备:  pgsql -> auth -> 2张表 [uv run python -m scripts.init_db uv run python -m scripts.bootstrap_users]  库中有就跳过!
+        检查业务方法:  导入脚本 资料/03/01  执行测试 uv run python -m app.identity.check_permission  uv run python -m app.identity.check_identity
+        启动main.py:  uv run main.py
+
+4. 回顾数据库操作(orm/sql core)
+
+5. 元数据模块(1)
+
+   5.1 元数据方案说明
+
+      1. 问题 + 元数据种类
+         模型可以生成sql语句!但是他不知道我们项目有哪些表和列可以使用!
+         表和列的信息(元数据) -> 我们提供
+         提供的种类: 1. 表信息 2.列信息 3. 关联信息(多表查询) 4. 维度表的值信息  5.口径(公司私有 专属)
+
+      2. 我们如何提提供这些元信息? 后续的维护问题
+
+         1  表信息                                             yaml
+         2  列信息                                             yaml [名称/描述/别名]  + doris [类型/示例值 部分的展示为了格式]
+         3  关联信息                                           yaml
+         4  口径信息                                           大模型自己悟道 + 公司私有专有 yaml
+         5  枚举值信息  [北京地区  - 北京 上海 天津]               doris 查询某个列的全部去重信息    yaml -> 列名 -> index_values: true -> doris   作为条件值 + 枚举  绝大多数应该写成true  北京地区 -> 北京
+
+         只需要维护 yaml即可!
+
+         表信息 (表+列+引用关系+哪些列的值需要使用)
+
+              - name: dim_seller_info_zip
+                role: dim  [维度 值被引用 [主  id = 1  name = 支付宝  type =美元] |  fact 事实表 [子  渠道 = 1 ] 存储真实业务数据 <-- sql]
+                description: 商家一致性维度拉链表，每个商家业务版本一行。  # 描述 模型确定表的一个重要环节!
+                columns:
+                  - name: seller_sk   # 普通的列! 列名 描述 别名
+                    description: 商家维度代理键。
+                    alias: []
+                    index_values: false  # 我的值不会被查询 和 参考!
+                  - name: seller_type
+                    description: 商家类型。
+                    alias: []
+                    index_values: true   # 这个列可能被当做条件!  true [枚举值] 明确问题中的查询值!
+                  - name: country_code   1 [外键]
+                    description: 注册国家编码。
+                    alias: []
+                    index_values: false
+                    reference_t_name: dim_geo_region_zip   # 引用了 表名  [主表]
+                    reference_c_name: country_code         # 引用了 其他的列名 [主键]
+                  - name: dw_update_time
+                    description: 最近更新时间。
+                    alias: []
+                    index_values: false
+                value_index_cursor_column: dw_update_time {dw_update_time:2026/11/28 16:01} # 水位列 (增量更新 筛选的条件  >= dw_update_time)  index_values: true  1.  doris值 -> 读取 ->  es [全量] 2. 时间发展 值 增加  3. doris值 -> 读取 ->  es [增量]
+
+         口径信息 : 标准名词不需要添加口径! 训练模型针对公司业务提升模型的口径理解能力!
+              - name: 新增SPU数
+                description: 上架时间落在查询周期内的去重 SPU 数。
+                relevant_columns:
+                  - t_name: dim_spu_info_zip
+                    c_name: spu_id
+                  - t_name: dim_spu_info_zip
+                    c_name: on_shelf_time
+                  - t_name: dim_spu_info_zip
+                    c_name: effective_start_time
+                  - t_name: dim_spu_info_zip
+                    c_name: effective_end_time
+                  - t_name: dim_spu_info_zip
+                    c_name: is_current
+                  - t_name: dim_spu_info_zip
+                    c_name: is_deleted
+                alias:
+                  - 上新SPU数
+                  - 新品数
+      3. 数据存储问题设计
+
+          yaml
+                  ---> 全量  (表列 + 口径 + 值 ) | 增量 (值) --->  es ---> 语义 | 关键字  ->  列表信息  口径信息  条件列的值信息 -> 大模型 -> sql语句 .....
+          doris
+
+                                               doris
+                                                 |
+          yaml ->  pgsql(meta) ->  白名单  ->    es -> 问题 -> 检索 -> 关键信息 表名 列名 计算方式 参考值
+
+     4. 总结元数据设计
+
+        元数据如何提供的?
+        元数据是如何存储的?
+        元数据是如何更新的?
+        元数据是如何查询的?
+
+
+   目标: 操作pgsql meta库的数据的持久层 [存储 / 查询..]  操作doris查询doris表和列的信息
+
+   5.2 orm持久类设计
+
+        yaml -> 四张表对应的实体类 -> pgsql meta库  四张表 (table_info  column_info column_metric metric_info)
+
+        # 文件：app/metadata/models/catalog.py
+
+   5.3 元数据meta持久层实现  (四张的crud)
+        文件: metadata/config | error.py
+        位置: metadata/repositories/postgres.py
+             1. 导入数据 pgsql/meta 四张表  meta_config -> config.py -> pgsql
+             2. 全量更新查询         pgsql/meta [全量查询] -> es [全量更新]
+             3. 增量更新查询         pgsql/meta [查询水位信息] -> doris -> es [增量更新]
+
+   5.4 原数doris持久层信息查询
+
+本周目标:
+  1. 理解项目的权限设计 (三道闸门)
+  2. 理解项目的元数据设计 (需要/存储/怎么)
+  3. 代码和我同步

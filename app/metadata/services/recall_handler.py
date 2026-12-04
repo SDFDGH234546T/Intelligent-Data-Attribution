@@ -16,6 +16,7 @@ from app.shared.clients.embedding_client_manager import EmbeddingClient
 from app.shared.clients.postgres_client_manager import PostgresClientManager
 
 
+# 【语义召回处理器】挂在 Web 进程的在线检索入口，仅持有客户端管理器并在每次请求时组装短生命周期召回服务（meta/embedding/es -> 对外提供语义召回能力）。
 @dataclass(frozen=True, slots=True)
 class SemanticRecallHandler:
     """读取完整元数据目录并执行语义召回。"""
@@ -26,6 +27,7 @@ class SemanticRecallHandler:
     embedding: EmbeddingClient
     es: AsyncElasticsearch
 
+    # 【执行语义召回】先通过短会话读取完整 PG 目录并装配召回服务，再发起多路检索返回 SQL 上下文（SemanticResourceRecallRequest -> SemanticResourceRecallResponse）。
     async def search(
         self, request: SemanticResourceRecallRequest
     ) -> SemanticResourceRecallResponse:

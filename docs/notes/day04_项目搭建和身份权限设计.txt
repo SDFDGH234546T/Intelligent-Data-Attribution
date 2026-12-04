@@ -1,0 +1,180 @@
+
+
+1. 回顾前期步骤和初始化数据操作
+2. 项目搭建
+   2.1 创建项目 [uv管理即可,python版本随意]
+   2.2 项目交给git管理
+
+       步骤1: git init / master - create git repository - 选中当前项目文件
+             注意: 这需要在命令窗口执行 git lfs uninstall --local  不能使用大文件管理! gitee免费版不支持
+       步骤2: 创建一个忽略文件 .gitignore  - 补全忽略内容
+             补全忽略内容 1. 通用 ignore插件配置 2. 项目特性 自己写   dbmock
+       步骤3: 添加到暂存区 项目 / 右键 / git / add -> 绿  [省略]
+       步骤4: 提交代码 commit 红色 / 绿色
+              提交的message
+              标准 type（commitlint/config-conventional 这套，最通用）
+                    - **feat**：新增业务功能（对应版本号 MINOR，0.X.0）
+                    - **fix**：修复 bug（对应版本号 PATCH，0.0.X）
+                    - **docs**：只改文档（README、注释、md，不改业务代码）
+                    - **style**：代码格式调整（空格、缩进、分号，**不改变逻辑**）
+                    - **refactor**：代码重构，不加功能、不修 bug，逻辑行为不变
+                    - **perf**：性能优化（属于特殊重构，单独拎出来）
+                    - **test**：新增 / 修改测试用例
+                    - **build**：构建脚本、打包工具、依赖版本（webpack、npm 依赖等）
+                    - **ci**：CI 流水线配置（github action、gitlab-ci.yml）
+                    - **chore**：杂项维护、脚手架、初始化、配置文件、清理脚本
+                    - **revert**：回滚上一次提交，示例：`revert: feat: 新增登录`
+
+              chore : 项目搭建和初始化
+
+       步骤5: 项目提交到gitee仓库
+             步骤1: 创建gitee仓库 [开源/不要勾选readme等等]
+             步骤2: 把浏览器上的地址,放到在线文档中
+             步骤3: 正常提交第一个版本  chore : 项目初始化工作
+
+   2.3 项目依赖和同步
+       步骤1: 导入依赖文件
+       步骤2: 同步依赖文件
+              uv sync
+   2.4 导入基础shared
+       步骤1: 导入shared
+       解读:
+          1. shared/config/app_config.py  读取conf/app_config.yml配置文件  理解: 1. BaseModel作用 2. OmegaConf 可以加载和解读配置参数 ${}
+          2. shared/clients/ 3个客户端     embeddings模型的加载/pgsql/doris客户端
+                理解: 1. 嵌入式模型选择 并且记住维度1024 2. pgsql session [可以提前创建实体类]  doris 使用 sql [不能提前创建实体类]
+          3. errors  / base -> 通用标准异常(pfc五个属性)  exception_handler ( fastapi )  base -> json -> fastapi -> http -> 前端
+          4. observability
+              context  -> ContextVar [协程]本地变量  在一个协程中存储数据,在同一个写成的其他位置可以获取数据!
+
+                              前端 -> http uid -> fastapi -> router uid - service uid - repository uid -> orm
+                              方案1: 函数参数列表
+                              方案2: ContextVar  router 同一存入 uid  省略中间的传递和管理过程   repository 同一读取 uid
+
+                                           北京 [行李箱托运]   深圳 [取]
+
+              log.py   提供了一个方法  loguru 全局对象设置 控制台和文件输出的格式和位置!  后续 loguru logger 自带格式了!
+                       前提: 方法 -> fastapi -> 初始化方法 -> 调用...
+          5. app/shared/database/base.py  定义pgsql / 三个表的父实体类
+          6. app/shared/async_runtime.py  给pysql配置兼容的事件类型(win)
+          ..
+   2.5 导入config配置文件
+        .env    -> 秘钥 可以使用昨天的! 前提是不更新数据库!!
+        .app_config.yml
+        .meta_config.yml
+   2.6  导入剩下的资源
+         资料/02_项目搭建/resources/
+         resources
+         [不要他,直接不粘贴, 使用之前的数据即可 / 或者添加到忽略文件夹不上传] dbmock  -> 1.  cd   uv sync   2. .env 119.45.106.89
+         web     -> 1. cd  web   2. npm ci
+   2.7  验证章节
+
+   推送到gitee的仓库会报错误! 不支持lfs文件管理! gitee账号是免费的!
+      1. 直接忽略 dbmock文件夹   git init 后 要创建忽律文件  .gitignore  dbmock/
+      2. 取消lfs管理 (dbmock / data / 文件 -> lfs) 小于100mb的文件 gitee仓库还可以给我们存储
+          git init
+          git lfs uninstall --local  取消lfs文件的管理
+   其他细节:
+      如果不小心把忽略文件被git管理了如何再次忽略:
+          git  rm --cache 文件名
+          git  rm -r --cache 文件夹名
+          添加忽略文件
+          提交即可
+      把项目整体取消git管理,重新提交: [学习期间]
+          删除项目文件夹 .git
+          重新打开项目
+          重新被git
+          提交到新的gitee的仓库即可
+
+3. 权限设计和实现
+   3.1 项目权限需求
+
+       需求1:  agent -> sql -> 查询 -> 数据库仓库 -> 确保sql在可执行的范围内(库/表)进行查询! 越权(超过了查询的权限)我们如何处理!
+
+               agent -> sql -> 检查1: 检查sql的合理性(语法正确的查询)  -> 检查2:  doris的客户端(需求2当前系统登录账号对应的 自己有哪些表的权限 15) ->   检查3: sql 16 = 主要靠doris的自己权限控制系统 -> 1142 ->  agent后续的善后即可
+
+
+       需求2:  账号 ->  agent -> sql -> 查的表范围是不确定 (不写)
+
+               维护权限:
+             系统账号直接写死了   users表 [id / username (账号) / 角色 ]  === doris_role [角色 (query_user password doris) ]  ===  doris [账号 == 表权限分配]
+
+                       uv run python -m scripts.bootstrap_users  -> pgsql auth -> 三个角色 + 三个账号
+
+                      [账号 / 分配权限(表的范围) -> 不是agent项目的专属,所有web项目都有的权限控制 ]     |  agent |  [ sql -> 按照范围检查权限 -> 执行过程的权限是重点 ]
+
+               扩展公司进行登录系统的权限设置:   Role Base Access Control [基于角色的权限访问控制]
+                                    张三(领导)
+                    系统(权限)       李四        方式1: 直接把权限配置给账号  张三(1,2,3)  李四(2,3)  王五 (1,3)   权限和账号绑定 麻烦 / 不符合需求!
+                                    王五
+
+                               角色             方式2: 权限 -- 多对多 -- 角色  --  多对多  --账号   批量/复合真实需求 人是没有权限 人只有角色 有了角色就有了权限! [屁股决定脑袋]
+
+
+                    账号  --  角色 --- 权限
+
+   3.2 项目权限设计详解
+       sql执行权限:
+            第一道: sql语法检查            ---  agent -> 查询工具 -> 检查sql代码 [9个章节]
+            第二道: 获取当前系统登录的用户账号 -> 转成对应角色 -> doris账号  --- 01 身份和权限要实现!
+            第三道: 执行sql,利用doris的能力进行权限检查   --- agent -> 调用工具 -> 执行sql -> 1142异常 [12章节]
+       优化点:
+            1. 粒度问题   表 -> 列 粒度 -> doris实现
+            2. 共用角色   多个账号 -> 一个角色 -> 日志输出要同时输出角色+账号 确保动作可追溯性
+            3. 失败才知道  doris只有执行sql才知道我们是否有权限! 优化在执行之前缓存权限(角色和表的关系)前置检查!
+            4. 系统账号密码固定 使用账号进行认证,同时没有轮换能力! 一直是一个账号不安全!  token技术可以定时的切换验证标识!  token 5
+       越界了怎么办:
+            第一道检查 sql语法错误 -> 给机会 -> 提示词 agent依然可以再次优化以及提供错误信息!!
+            第三道/第四道 检查账号没有对应的权限(表/列), 如实反馈agent , 提示词中强调, 要把错误信息返回给前端和用户!
+
+   3.3 单接口介绍(查询用户列表)
+
+        实现查询用户列表(users 系统账号)接口
+             url: /api/v1/users
+             method: get [get delete -> 请求行 url?query | post put -> 请求体 json 字节数据]
+             参数: 没有
+             响应:
+                   [
+                      {"id": 1, "username": "admin", "doris_role_name": "dataagent_admin"}, -> 实体类 (BaseModel)
+                      {"id": 2, "username": "growth", "doris_role_name": "dataagent_growth"},
+                      {"id": 3, "username": "supply_chain", "doris_role_name": "dataagent_supply_chain"}
+                    ]
+
+
+             接口:   router -> service -> repository
+                               dependency
+
+        登录以后(选中了具体的用户)每次请求的时候会在请求中携带users的用户id -> 转成用户对象
+        实现系统账号(人)查询对应doris的凭证的业务 [本次不调用 agent -> execute_sql() ]
+
+   3.4 关联表和实体类设计
+
+        doris_query_identities  角色 + doris账号和密文
+        users 系统的账号信息  id  系统账号  角色
+
+        1. 公司来了新人 -> users -> 添加数据 分配角色
+        2. 公司开了一个新部门 -> doris_query_identities -> 角色 -> 权限
+
+        doris_query_identities 关联的实体类  app/identity/models/doris.py   实体类 | @dataclass普通类 [doris账号和密码]
+        user 关联的实体类  app/identity/models/account.py
+
+   3.5 接口实体类设计
+
+       identity/api/schemas.py  class UserResponse(BaseModel):
+
+   3.6 持久层实现 (持久层如果使用不熟悉,看今日内容里的扩展笔记)
+   3.7 服务层实现
+
+ 今日总结:
+
+    1. 项目搭建 (组长检查下组员的项目地址)
+    2. 项目的sql权限控制  [方案->总结]
+        维度1: 系统的账号权限控制
+        维度2: 安全的执行sql的三道闸门
+    3. 介绍接口 / 实体类 / 持久层 / 业务层
+
+   3.8 数据准备工作
+   3.9 资源装配和关联
+   3.10 标准web层接口实现
+   3.11 启动测试
+
+4. 回顾数据库操作

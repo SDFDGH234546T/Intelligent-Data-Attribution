@@ -30,6 +30,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.shared.database.base import MetaBase
 
 
+# 【字段引用字典】使用表名与字段名二元组唯一标识一个字段
+# 的结构化字典（t_name 与 c_name -> 可序列化字段引用结构）。
 class ColumnReference(TypedDict):
     """字段引用结构：唯一标识一个字段，用【表名+字段名】二元组定位。
     用于表达：指标依赖哪个字段、字段关联哪个维度字段。
@@ -45,6 +47,7 @@ type ColumnKey = tuple[str, str]
 COLUMN_EXAMPLE_LIMIT = 10
 
 
+# 【字段引用转元组键】将字段引用字典转换为可用于哈希判重的内存元组键（ColumnReference 字典 -> (t_name, c_name) 元组）。
 def column_reference_key(reference: ColumnReference) -> ColumnKey:
     """将字典格式的字段引用，转为内存可用的元组联合键。
     输入：{"t_name":"xxx","c_name":"yyy"}
@@ -53,6 +56,7 @@ def column_reference_key(reference: ColumnReference) -> ColumnKey:
     return reference["t_name"], reference["c_name"]
 
 
+# 【元组键转字段引用】将内存中的字段元组键转换回可 JSON 序列化的字典结构（(t_name, c_name) 元组 -> ColumnReference 字典）。
 def column_key_reference(key: ColumnKey) -> ColumnReference:
     """将内存元组联合键，转回可序列化的字典结构，用于JSON存储、接口返回。
     输入：("xxx","yyy")
@@ -61,6 +65,7 @@ def column_key_reference(key: ColumnKey) -> ColumnReference:
     return ColumnReference(t_name=key[0], c_name=key[1])
 
 
+# 【生成字段资源键】将表名和字段名编码为紧凑无空格的稳定 JSON 字符串，用于 ES 过滤与缓存（t_name 与 c_name -> 稳定资源键字符串）。
 def column_resource_key(t_name: str, c_name: str) -> str:
     """生成稳定无歧义的字符串唯一标识，用于ES索引、缓存key。
     固定json格式，不添加空格，保证同一组表名字段名永远输出一样字符串。
@@ -72,6 +77,7 @@ def column_resource_key(t_name: str, c_name: str) -> str:
     )
 
 
+# 【序列化字段样例值】将 Doris 查回的日期、小数等原生值转为可存 JSON 的类型并稳定排序（原始样例值列表 -> 序列化且排序后的 JSON 兼容列表）。
 def serialize_column_examples(examples: list[Any]) -> list[Any]:
     """字段样例值序列化：Doris 查回的 Python 原生值 → 可存 JSON 的稳定形态。
 
@@ -105,6 +111,7 @@ def serialize_column_examples(examples: list[Any]) -> list[Any]:
     return sorted(serialized, key=str)
 
 
+# 【表元数据实体】映射 PostgreSQL 的 table_info 表，存储表角色、逻辑主键、业务描述与增量游标列（ORM 模型 -> 持久化表目录记录）。
 class TableInfo(MetaBase):
     """表元数据
     记录Doris表基础信息、表角色（事实表/维度表）、逻辑主键、增量游标配置。
@@ -128,6 +135,7 @@ class TableInfo(MetaBase):
     )
 
 
+# 【字段元数据实体】映射 PostgreSQL 的 column_info 表，存储字段类型、样例、别名、外键关联与取值增量水位（ORM 模型 -> 持久化字段目录记录）。
 class ColumnInfo(MetaBase):
     """字段元数据
     联合主键：t_name + name（表名+字段名）
@@ -203,6 +211,7 @@ class ColumnInfo(MetaBase):
     """
 
 
+# 【指标元数据实体】映射 PostgreSQL 的 metric_info 表，并在内存中附带关联字段列表 relevant_columns（ORM 模型 -> 持久化指标目录记录）。
 class MetricInfo(MetaBase):
     """业务指标元数据
     例如：下单GMV、下单单数、支付金额。
@@ -218,6 +227,7 @@ class MetricInfo(MetaBase):
     alias: Mapped[list[str]] = mapped_column(JSON, nullable=False, comment="指标别名，用户口语提问同义词，例如GMV、交易额")
     relevant_columns: list[ColumnReference]
 
+    # 【初始化指标实体】支持在构造 MetricInfo 时一并传入不入库的 relevant_columns 关联字段列表（name/description/alias/relevant_columns -> MetricInfo 实例）。
     def __init__(
         self,
         *,
@@ -237,6 +247,7 @@ class MetricInfo(MetaBase):
         self.relevant_columns = relevant_columns or []
 
 
+# 【字段指标关联表实体】映射 PostgreSQL 的 column_metric 中间表，维护指标与依赖字段的多对多关系（ORM 模型 -> 持久化关联记录）。
 class ColumnMetric(MetaBase):
     """字段与指标的多对多中间表
     作用：记录一个指标依赖哪些原始字段。
@@ -279,6 +290,7 @@ class ColumnMetric(MetaBase):
     )
 
 
+# 【字段取值内存实体】不入库的纯内存数据载体，用于包装待写入或检索自 ES 的单个字段枚举值（value/t_name/c_name -> ValueInfo 实例）。
 @dataclass
 class ValueInfo:
     """纯内存数据载体，不入库。

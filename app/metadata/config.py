@@ -26,6 +26,7 @@ MetadataAlias = Annotated[
 ]
 
 
+# 【元数据配置模型基类】为所有元数据 YAML 配置模型提供禁止未知字段的严格校验基类（YAML 子节点字典 -> 严格校验后的配置模型）。
 class MetaConfigModel(BaseModel):
     """元数据配置模型基类。
     所有YAML子节点模型都继承它；
@@ -34,6 +35,7 @@ class MetaConfigModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# 【字段引用配置】通过表名和字段名唯一定位指标依赖的原始字段（t_name 与 c_name -> 指标关联字段引用配置）。
 class ColumnReferenceConfig(MetaConfigModel):
     """字段引用配置
     作用：唯一定位一个字段，由【表名+字段名】联合确定；
@@ -44,6 +46,7 @@ class ColumnReferenceConfig(MetaConfigModel):
     c_name: MetadataName
 
 
+# 【字段配置】定义单个字段的业务描述、别名、取值索引开关与外键引用规则（YAML 字段节点 -> 校验通过的字段配置对象）。
 class ColumnConfig(MetaConfigModel):
     """字段元数据配置
     对应一张表下面的单个字段，存入 ColumnInfo 实体。
@@ -58,6 +61,7 @@ class ColumnConfig(MetaConfigModel):
     # 外键关联-目标字段名
     reference_c_name: MetadataName | None = None
 
+    # 【校验外键引用】校验外键引用表名和字段名必须成对提供或同时为空（当前 ColumnConfig 实例 -> 通过则返回自身，否则抛 ValueError）。
     @model_validator(mode="after")
     def validate_reference(self) -> "ColumnConfig":
         """校验外键成对规则：引用表、引用字段必须同时填写，或者同时为空。
@@ -68,6 +72,7 @@ class ColumnConfig(MetaConfigModel):
         return self
 
 
+# 【表配置】定义 Doris 业务表的角色、描述、取值增量游标列及其下属字段清单（YAML 表节点 -> 校验通过的表配置对象）。
 class TableConfig(MetaConfigModel):
     """表元数据配置
     对应 Doris 里的一张业务表，导入后存入 TableInfo 实体。
@@ -82,6 +87,7 @@ class TableConfig(MetaConfigModel):
     columns: list[ColumnConfig] = Field(default_factory=list)
 
 
+# 【指标配置】定义业务指标的名称、口径描述、别名及依赖字段列表（YAML 指标节点 -> 校验通过的指标配置对象）。
 class MetricConfig(MetaConfigModel):
     """指标元数据配置
     对应业务指标，导入存入 MetricInfo；
@@ -98,6 +104,7 @@ class MetricConfig(MetaConfigModel):
     alias: list[MetadataAlias] = Field(default_factory=list, max_length=100)
 
 
+# 【元数据总配置】对应 meta_config.yaml 根节点，汇总所有表与指标元数据配置（完整 YAML 字典 -> 顶层 MetaConfig 对象）。
 class MetaConfig(MetaConfigModel):
     """YAML根节点总配置
     整个meta_config.yaml的顶层结构，一次性加载所有表、指标元数据。

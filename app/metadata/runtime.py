@@ -26,6 +26,7 @@ _LOCK_TIMEOUT_SECONDS = 60
 _LOCK_RENEW_SECONDS = 20
 
 
+# 【元数据导入服务上下文】通过 Redis 分布式租约锁串行化导入任务并托管所有外部客户端生命周期（无入参 -> 异步产出 MetaIndexService 并在退出时清理资源与锁）。
 @asynccontextmanager
 async def metadata_import_service() -> AsyncGenerator[MetaIndexService]:
     """通过 Redis 租约串行执行全量和增量导入。"""
@@ -105,6 +106,7 @@ async def metadata_import_service() -> AsyncGenerator[MetaIndexService]:
                 logger.exception("元数据导入锁释放失败，剩余租约将自动过期")
 
 
+# 【续租导入锁】后台定时延长 Redis 导入锁 TTL，续租失败时抛出异常以取消导入任务（Redis Lock -> 周期性重置锁过期时间）。
 async def _renew_import_lock(lock: Lock) -> None:
     """定期续租；续租失败由 TaskGroup 取消正在执行的导入。"""
     # 被谁调：metadata_import_service 用 asyncio.TaskGroup.create_task 起它做后台任务，

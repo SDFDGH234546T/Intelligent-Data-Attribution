@@ -12,6 +12,7 @@ from app.metadata.models.catalog import ColumnKey, ValueInfo, column_resource_ke
 from app.metadata.models.search import SearchHit
 
 
+# 【生成取值文档确定性 ID】基于 (表名, 字段名, 取值) 计算 UUID5，确保重复同步幂等覆盖同一文档（ValueInfo -> 确定性 UUID5 字符串）。
 def _value_document_id(value_info: ValueInfo) -> str:
     """作用：由 (表, 字段, 取值) 算出稳定文档 id，重复同步覆盖同一条文档。"""
     # 实现步骤：
@@ -27,6 +28,7 @@ def _value_document_id(value_info: ValueInfo) -> str:
     # 使用uuid5：基于命名空间+字符串哈希生成确定性uuid；相同输入永远输出同一个id
     return str(uuid.uuid5(uuid.NAMESPACE_URL, identity))
 
+# 【字段取值索引仓储】管理 data-agent-value 索引的生命周期、批量幂等写入与基于白名单的全文检索（AsyncElasticsearch -> 字段取值索引操作能力）。
 class ValueESRepo:
     """字段取值索引存储。"""
 
@@ -45,6 +47,7 @@ class ValueESRepo:
         },
     }
 
+    # 【初始化取值索引仓储】保存外部传入的异步 ES 客户端实例（AsyncElasticsearch -> ValueESRepo 实例）。
     def __init__(self, client: AsyncElasticsearch) -> None:
         """作用：保存 ES 异步客户端，后续所有读写都通过它发出。"""
         # 实现步骤：
@@ -52,6 +55,7 @@ class ValueESRepo:
         # 2. 索引名由类属性 _index_name 提供，不走构造参数
         self._client = client
 
+    # 【重建取值索引】删除旧取值索引（忽略 404）并按映射新建，用于全量同步前清场（无入参 -> 重置 data-agent-value 索引）。
     async def reset_index(self) -> None:
         """作用：删掉整份取值索引再按映射重建，全量导入前清场。"""
         # 实现步骤：
@@ -66,6 +70,7 @@ class ValueESRepo:
             index=self._index_name, mappings=self._index_mappings
         )
 
+    # 【确保取值索引存在】索引不存在时按映射创建、已存在时跳过，用于增量同步兜底而不破坏历史数据（无入参 -> 确保索引可用）。
     async def ensure_index(self) -> None:
         """作用：索引不存在才创建，增量同步用，绝不动已有数据。"""
         # 实现步骤：
@@ -78,6 +83,7 @@ class ValueESRepo:
                 index=self._index_name, mappings=self._index_mappings
             )
 
+    # 【批量幂等写入字段取值】按确定性文档 ID 分批执行 ES bulk 写入，存在则覆盖、不存在则新增（value_infos 列表与 batch_size -> 写入 ES 取值索引）。
     async def upsert(
         self,
         value_infos: list[ValueInfo],
@@ -119,12 +125,14 @@ class ValueESRepo:
                 raise RuntimeError("Elasticsearch 批量写入存在失败项")
 
 
+    # 【刷新取值索引】触发 ES refresh 使刚写入的字段取值立即对检索可见（无入参 -> 刷新 data-agent-value 索引）。
     async def refresh(self) -> None:
         """作用：把写入缓冲区刷成可检索分段，让刚写的取值立刻能搜到。"""
         # 实现步骤：
         # 1. 调 indices.refresh(index=_index_name)，等本次刷新完成
         await self._client.indices.refresh(index=self._index_name)
 
+    # 【检索字段取值命中】在白名单字段范围内对 value 字段执行 BM25 全文匹配并返回达标候选（keyword/catalog_columns/score_threshold/limit -> SearchHit[ValueInfo] 列表）。
     async def search_hits(
         self,
         keyword: str,

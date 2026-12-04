@@ -73,6 +73,7 @@ IndexResultT = TypeVar("IndexResultT")
 ValueKey = tuple[str, str, str]
 
 
+# 【语义元数据内存目录】缓存完整 PG 表、字段、指标查找表，作为召回阶段的白名单与主外键补全数据源（tables/columns/metrics 字典 -> 只读内存目录）。
 @dataclass(frozen=True, slots=True)
 class SemanticCatalog:
     """语义召回使用的完整元数据目录。"""
@@ -86,6 +87,7 @@ class SemanticCatalog:
     metrics: dict[str, MetricInfo]
 
 
+# 【单次召回上下文】保存本次检索的请求、内存目录、三类 RRF 累计分数字典以及失败和告警清单（request/catalog -> 单次召回状态载体）。
 @dataclass(slots=True)
 class RecallContext:
     """单次语义召回的输入、目录和可变状态。"""
@@ -107,6 +109,7 @@ class RecallContext:
     # 运行提示（截断等）：装配和 _build_response 都往里写，直达响应 warnings 字段
     warnings: list[str] = field(default_factory=list)
 
+    # 【计算索引扩召上限】按 limit_per_type 的 3 倍计算单通道向 ES 请求的候选数，为去重与过滤预留损耗（request.limit_per_type -> 索引层查询条数上限）。
     @property
     def search_limit(self) -> int:
         """【主动实现】计算索引层候选扩召数量。"""
@@ -116,6 +119,7 @@ class RecallContext:
         # 例：limit_per_type=5 → 15（每个词每个通道向 ES 要 15 条）
         return self.request.limit_per_type * _INDEX_SEARCH_LIMIT_MULTIPLIER
 
+    # 【记录后端检索失败】保留非 Exception 取消语义并去重记录单通道失败信息，使响应优雅降级为 partial（backend_name/error/resource_type/channel/term -> 记日志并写入 failures）。
     def record_backend_failure(
         self,
         backend_name: str,
@@ -157,6 +161,7 @@ class RecallContext:
         if failure not in  self.failures:
             self.failures.append(failure)
 
+# 【融合排名候选集合】封装字段、指标、取值三类经 RRF 排序、截断与归一化后的候选及截断标记（三类候选列表与 truncated -> 不可变排名结果）。
 @dataclass(frozen=True, slots=True)
 class RankedCandidates:
     """三类资源的融合排名结果：已排序、已截断、已归一化。"""
@@ -172,6 +177,7 @@ class RankedCandidates:
     truncated: bool
 
 
+# 【字段上下文条目】暂存待输出字段的元信息、全部引入原因列表及归一化相关性分（ColumnInfo/inclusion_reasons/rank_score -> 装配阶段字段条目）。
 @dataclass(slots=True)
 class ColumnContext:
     """待返回字段及其引入原因。"""
@@ -185,9 +191,11 @@ class ColumnContext:
     rank_score: float | None = None
 
 
+# 【字段上下文装配器】合并三类召回候选并控制 30 条核心名额，自动补齐一层外键、主键与参与表上下文（SemanticCatalog/warnings -> 可写 SQL 的字段与表上下文）。
 class ColumnContextBuilder:
     """合并候选字段，补充主键与直接外键引用，并构建表上下文。"""
 
+    # 【初始化字段上下文装配器】绑定只读语义目录与共享告警列表，并初始化字段去重表与名额计数器（catalog 与 warnings -> ColumnContextBuilder 实例）。
     def __init__(
         self,
         catalog: SemanticCatalog,
@@ -206,6 +214,7 @@ class ColumnContextBuilder:
         # 一旦因名额满而丢弃过字段，就置真，最后写进 warnings 和 truncated
         self._truncated = False
 
+    # 【装配字段与表上下文】按固定优先级装入召回候选、一层外键与主键，生成对外字段/表上下文及截断标记（RankedCandidates -> (字段结果列表, 表上下文列表, truncated)）。
     def build(
         self,
         ranked: RankedCandidates,
@@ -266,6 +275,7 @@ class ColumnContextBuilder:
             self._truncated,
         )
 
+    # 【装入排序召回资源】依次将直接命中列、命中指标依赖列和取值归属列加入字段上下文并标记各自原因（RankedCandidates -> 填充 _contexts 与名额计数）。
     def _add_ranked_resources(self, ranked: RankedCandidates) -> None:
         """【主动实现】添加直接字段、指标依赖字段和值所属字段。"""
         # 业务场景：把三类检索结果翻译成"带原因的字段"，谁占名额谁不占在这一步定
@@ -295,6 +305,7 @@ class ColumnContextBuilder:
             )
 
 
+    # 【补充一层外键上下文】为当前参与表的所有外键列及其直接引用目标列免费补入上下文，不递归展开（当前参与表 -> 补齐 foreign_key 与 reference_target 列）。
     def _add_foreign_key_context(self) -> None:
         """【直接解读】补充参与表的外键及其直接引用目标，不递归展开。"""
         # 实现步骤：取参与表 → 按 (表,字段) 排序遍历 → 有 reference 就补两条
@@ -334,6 +345,7 @@ class ColumnContextBuilder:
             第 3 步：写 ON u.register_channel_code = c.channel_code
             """
 
+    # 【补充参与表主键】为所有参与结果的表免费补齐逻辑主键列，支撑 SQL 去重、聚合与连接（当前参与表 -> 补齐 primary_key 列）。
     def _add_primary_keys(self) -> None:
         """【直接解读】为参与结果的表补充主键字段。"""
         # 实现步骤：参与表按名排序 → 查目录拿 primary_key_columns → 逐列补 primary_key
@@ -350,6 +362,7 @@ class ColumnContextBuilder:
                     InclusionReason.PRIMARY_KEY,
                 )
 
+    # 【添加或合并字段上下文】统一处理目录校验、已存在字段的原因合并以及核心字段 30 条上限截断（key/inclusion_reason/rank_score -> 更新 _contexts、计数与截断标记）。
     def _add_column(
         self,
         key: ColumnKey,
@@ -405,6 +418,7 @@ class ColumnContextBuilder:
 
 
 
+    # 【提取参与表名集合】汇总当前已收录字段上下文涉及的全部数据表名（_contexts 键 -> 参与表名集合）。
     def _participating_tables(self) -> set[str]:
         """【直接解读】返回当前字段上下文涉及的表。"""
         # 例：_contexts 的 key 来自 2 张表
@@ -414,6 +428,7 @@ class ColumnContextBuilder:
         #     → 返回 {"dwd_trade_order_detail_di", "dim_category_info_zip"}
         return {t_name for t_name, _ in self._contexts}
 
+    # 【构建字段响应列表】将内部 ColumnContext 转换为对外响应模型并将样例值截断至前 3 条（_contexts -> SemanticColumnRecallResult 列表）。
     def _build_column_results(self) -> list[SemanticColumnRecallResult]:
         """【直接解读】将字段上下文转换为响应模型。"""
         # 实现步骤：遍历 _contexts → 逐字段拷到响应模型 → 样例只截前 3
@@ -439,6 +454,7 @@ class ColumnContextBuilder:
             )
         return results
 
+    # 【构建表上下文列表】按表名排序查目录，将所有参与表组装为对外表上下文模型（当前参与表 -> SemanticTableContext 列表）。
     def _build_table_contexts(self) -> list[SemanticTableContext]:
         """【直接解读】根据最终字段集合构建表上下文。"""
         # 实现步骤：参与表按名排序 → 查目录 → 转成表上下文（角色/描述/主键）
@@ -459,9 +475,11 @@ class ColumnContextBuilder:
         ]
 
 
+# 【语义资源召回服务】编排字段、指标、取值三类 ES 混合检索、RRF 融合排名与 SQL 上下文装配（向量/ES 仓储/内存目录 -> 完整语义召回能力）。
 class SemanticResourceRecallService:
     """聚合元数据、语义索引和字段值索引。"""
 
+    # 【初始化语义资源召回服务】注入向量客户端、三份 ES 仓储、内存目录并创建实例级并发限流信号量（依赖组件与并发上限 -> SemanticResourceRecallService 实例）。
     def __init__(
         self,
         embedding_client: EmbeddingClient,
@@ -484,6 +502,7 @@ class SemanticResourceRecallService:
         # 信号量按实例维度限流：限制的是一次召回内部的并发，不跨请求排队
         self._index_query_semaphore = asyncio.Semaphore(max_concurrent_index_queries)
 
+    # 【执行语义资源召回】对外唯一入口，创建本次召回上下文并依次完成多路检索融合与响应装配（SemanticResourceRecallRequest -> SemanticResourceRecallResponse）。
     async def recall(
         self,
         request: SemanticResourceRecallRequest,
@@ -517,6 +536,7 @@ class SemanticResourceRecallService:
         return self._build_response(context)
 
 
+    # 【调度多路检索】按请求资源类型共享一次检索词向量化并依次执行字段、指标、取值召回，向量失败时降级全文（RecallContext -> 写入三类 RRF 得分与失败清单）。
     async def _retrieve(self, context: RecallContext) -> None:
         """【主动实现】按资源选择检索，共享一次查询向量生成。"""
         # 业务场景：一次请求里字段、指标、取值三路怎么调度，向量只生成一次。
@@ -562,6 +582,7 @@ class SemanticResourceRecallService:
             await self._collect_value_matches(context)
 
 
+    # 【收集字段检索命中】以目录全部字段为白名单，调用通用语义召回流程累加字段 RRF 分数（context 与 embeddings -> 更新 context.column_scores）。
     async def _collect_column_matches(
         self,
         context: RecallContext,
@@ -583,6 +604,7 @@ class SemanticResourceRecallService:
             backend_name="字段",
         )
 
+    # 【收集指标检索命中】以目录全部指标为白名单，调用通用语义召回流程累加指标 RRF 分数（context 与 embeddings -> 更新 context.metric_scores）。
     async def _collect_metric_matches(
         self,
         context: RecallContext,
@@ -603,6 +625,7 @@ class SemanticResourceRecallService:
             backend_name="指标",
         )
 
+    # 【通用语义通道召回与融合】分别并发执行全文与向量查询，并将结果交由 _merge_hits 过滤去重与累加 RRF 分（context/embeddings/repo/白名单等 -> 更新目标分数字典）。
     async def _collect_semantic_matches(
         self,
         context: RecallContext,
@@ -658,6 +681,7 @@ class SemanticResourceRecallService:
                 match_type=channel,
             )
 
+    # 【收集字段取值命中】并发对各检索词执行取值全文检索，校验字段存在且开启 index_values 后累加 RRF 分（RecallContext -> 更新 context.value_scores）。
     async def _collect_value_matches(
         self,
         context: RecallContext,
@@ -710,6 +734,7 @@ class SemanticResourceRecallService:
                     rank
                 )
 
+    # 【限流执行单次索引查询】通过实例级异步信号量控制并发在途 ES 请求数，防止连接池打满（协程 operation -> 该索引查询结果）。
     async def _run_index_query(
         self,
         operation: Awaitable[IndexResultT],
@@ -721,6 +746,7 @@ class SemanticResourceRecallService:
         async with self._index_query_semaphore:
             return await operation
 
+    # 【合并单通道检索命中】记录失败词项并按目录白名单与词内去重规则，将每个资源按最好排名累加 RRF 分（context/results/白名单等 -> 更新 scores 或 failures）。
     def _merge_hits(
         self,
         context: RecallContext,
@@ -762,6 +788,7 @@ class SemanticResourceRecallService:
                 self._add_candidate_score(scores, key, rank)
 
 
+    # 【累加 RRF 倒数排名分】按公式 1/(60+rank) 将单次命中排名贡献累加到候选总分（scores 字典/key/rank -> 原地累加候选得分）。
     @staticmethod
     def _add_candidate_score(
         scores: dict[CandidateKeyT, float],
@@ -776,6 +803,7 @@ class SemanticResourceRecallService:
         #     不同词、不同通道各自独立调用一次，所以"两词两通道全中"最多累加 4 次
         scores[key] = scores.get(key, 0.0) + 1 / (_RRF_K + rank)
 
+    # 【构建最终召回响应】依次执行类型内排名、结果装配与主外键上下文补全，拼装完整响应对象（RecallContext -> SemanticResourceRecallResponse）。
     def _build_response(
         self,
         context: RecallContext,
@@ -807,6 +835,7 @@ class SemanticResourceRecallService:
             truncated=ranked.truncated or context_truncated,
         )
 
+    # 【对三类候选分别排名】对字段、指标、取值三张得分表独立排序截断与归一化，并汇总截断标记（RecallContext -> RankedCandidates）。
     def _rank_context(self, context: RecallContext) -> RankedCandidates:
         """【直接解读】对三类候选执行类型内融合排名。"""
         # 三类各调一次 _rank_candidates，各截各的 limit
@@ -834,6 +863,7 @@ class SemanticResourceRecallService:
             truncated=(columns_truncated or metrics_truncated or values_truncated),
         )
 
+    # 【排序截断并归一化候选】按得分降序与键字典序稳定排序，截取前 limit 条并以榜首为分母归一化至 1.0（scores 字典与 limit -> (归一化候选列表, 是否截断)）。
     @staticmethod
     def _rank_candidates(
         scores: dict[CandidateKeyT, float],
@@ -871,6 +901,7 @@ class SemanticResourceRecallService:
         return ranked, len(ordered) > limit
 
 
+    # 【构建指标响应列表】根据排名后的指标名从内存目录查出完整指标信息并组装响应模型（ranked_metrics 与 context -> SemanticMetricRecallResult 列表）。
     def _build_metric_results(
         self,
         ranked_metrics: list[tuple[str, float]],
@@ -893,6 +924,7 @@ class SemanticResourceRecallService:
             )
         return results
 
+    # 【构建取值响应列表】将排名后的 (表名, 字段名, 取值) 三元组与得分转换为对外取值响应模型（ranked_values -> SemanticValueRecallResult 列表）。
     @staticmethod
     def _build_value_results(
         ranked_values: list[tuple[ValueKey, float]],

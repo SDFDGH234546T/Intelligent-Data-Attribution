@@ -19,13 +19,16 @@ from app.metadata.models.catalog import (
 )
 
 
+# 【PostgreSQL 元数据仓储】封装表、字段、指标及指标关联中间表的异步数据库读写（AsyncSession -> 元数据目录 CRUD 能力）。
 class MetaPGRepo:
     """元数据PG仓储：统一管理表、字段、指标、指标-字段关联中间表的CRUD。"""
 
+    # 【初始化 PG 仓储】绑定外部传入的 SQLAlchemy 异步会话对象，事务边界由调用方控制（AsyncSession -> MetaPGRepo 实例）。
     def __init__(self, session: AsyncSession) -> None:
         """绑定一个外部传入的异步会话实例。"""
         self._session = session
 
+    # 【获取异步会话】对外暴露底层 AsyncSession 供上层通过 session.begin() 管理事务（无入参 -> 当前绑定的 AsyncSession）。
     @property
     def session(self) -> AsyncSession:
         """对外暴露会话对象。
@@ -35,6 +38,7 @@ class MetaPGRepo:
         """
         return self._session
 
+    # 【全量替换元数据目录】在外部事务内清空四张旧表并按依赖顺序重写全部表、字段、指标及关联关系，规避循环外键冲突（tables/columns/metrics 列表 -> 全量刷新 PG 目录表）。
     async def replace_catalog(
         self,
         tables: list[TableInfo],
@@ -100,6 +104,7 @@ class MetaPGRepo:
 
         await self._session.flush()
 
+    # 【更新取值索引增量水位】在 ES 取值写入成功后持久化目标字段的最新游标水位到 column_info（t_name/c_name/cursor_value -> 更新 PG 水位记录）。
     async def update_value_index_cursor(
         self,
         t_name: str,
@@ -128,6 +133,7 @@ class MetaPGRepo:
         # # 调用flush下发update
         # await self._session.flush()
 
+    # 【查询全部表元数据】按表名升序读取 PG 中的所有 TableInfo 记录（无入参 -> 排序后的 TableInfo 列表）。
     async def list_table_infos(self) -> list[TableInfo]:
         """查询全部表元数据。
         执行步骤：
@@ -137,6 +143,7 @@ class MetaPGRepo:
         result = await self._session.scalars(select(TableInfo).order_by(TableInfo.name))
         return list(result.all())
 
+    # 【查询单张表元数据】按表名主键获取单条 TableInfo，不存在时抛出 MetadataNotFoundError（t_name -> TableInfo 对象）。
     async def get_table_info(self, t_name: str) -> TableInfo:
         """根据表名主键查询单张表元数据。
         执行步骤：
@@ -148,6 +155,7 @@ class MetaPGRepo:
             return result
         raise meta_error.MetadataNotFoundError(detail=f"未找到表元数据: {t_name}")
 
+    # 【查询全部字段元数据】按表名和字段名升序读取 PG 中的所有 ColumnInfo 记录（无入参 -> 排序后的 ColumnInfo 列表）。
     async def list_column_infos(self) -> list[ColumnInfo]:
         """查询全部字段元数据。
         执行步骤：
@@ -159,6 +167,7 @@ class MetaPGRepo:
         )
         return list(result.all())
 
+    # 【查询单个字段元数据】按 (t_name, c_name) 复合主键获取单条 ColumnInfo，不存在时抛出 MetadataNotFoundError（t_name 与 c_name -> ColumnInfo 对象）。
     async def get_column_info(self, t_name: str, c_name: str) -> ColumnInfo:
         """根据【表名+字段名】复合主键查询字段元数据。
         执行步骤：
@@ -172,6 +181,7 @@ class MetaPGRepo:
             detail=f"未找到字段元数据: {t_name}.{c_name}"
         )
 
+    # 【查询全部指标元数据】读取全部 MetricInfo 并批量回填其关联字段列表 relevant_columns（无入参 -> 带关联字段的 MetricInfo 列表）。
     async def list_metric_infos(self) -> list[MetricInfo]:
         """查询全部指标主数据，并填充指标依赖的字段关联。
         执行步骤：
@@ -186,6 +196,7 @@ class MetaPGRepo:
         await self._load_metric_references(metric_infos)
         return metric_infos
 
+    # 【批量加载指标关联字段】通过一次 IN 查询拉取所有指标的 ColumnMetric 关系并回填，消除 N+1 查询（metric_infos 列表 -> 原地填充各指标的 relevant_columns）。
     async def _load_metric_references(self, metric_infos: list[MetricInfo]) -> None:
         """批量加载指标与字段的关联关系，解决N+1查询问题。
         执行步骤：

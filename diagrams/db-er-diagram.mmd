@@ -1,0 +1,68 @@
+erDiagram
+    %% ===== auth 库：身份与 Doris 凭据 =====
+    doris_query_identities {
+        varchar role_name PK "Doris 角色名"
+        varchar query_user UK "Doris 只读账号"
+        text encrypted_password "Fernet 密文密码"
+        varchar workload_group "工作负载组"
+    }
+
+    users {
+        int id PK "用户ID (X-User-ID)"
+        varchar username UK "用户名"
+        varchar doris_role_name FK "关联 Doris 角色"
+    }
+
+    %% ===== langgraph 库：会话目录与检查点 =====
+    conversations {
+        uuid id PK "会话ID"
+        int user_id "业务关联键: auth.users.id"
+        varchar title "会话标题(64字)"
+        bool is_draft "草稿标记"
+        timestamptz deletion_requested_at "逻辑删除时间戳"
+    }
+
+    langgraph_checkpoints {
+        varchar thread_id PK "业务关联键: conversations.id"
+        varchar checkpoint_id PK "AsyncPostgresSaver 托管检查点"
+    }
+
+    %% ===== meta 库：语义元数据目录 =====
+    table_info {
+        varchar name PK "Doris 表名"
+        varchar role "表角色(fact/dim)"
+        json primary_key_columns "逻辑主键列表"
+        varchar value_index_cursor_column "取值增量游标列"
+    }
+
+    column_info {
+        varchar t_name PK,FK "所属表名"
+        varchar name PK "字段名"
+        varchar type "Doris 数据类型"
+        bool index_values "取值索引开关"
+        varchar reference_t_name FK "自引用维表名"
+        varchar reference_c_name FK "自引用维字段名"
+        jsonb value_index_cursor_value "取值增量水位"
+    }
+
+    metric_info {
+        varchar name PK "指标唯一名"
+        text description "指标口径说明"
+        json alias "同义词别名"
+    }
+
+    column_metric {
+        varchar t_name PK,FK "关联表名"
+        varchar c_name PK,FK "关联字段名"
+        varchar metric_name PK,FK "关联指标名"
+    }
+
+    %% ===== 关系定义 =====
+    doris_query_identities ||--o{ users : "授权多个用户(FK)"
+    users ||--o{ conversations : "拥有多条会话(跨库逻辑关联)"
+    conversations ||--o{ langgraph_checkpoints : "持久化检查点(thread_id)"
+
+    table_info ||--|{ column_info : "包含多个字段(FK)"
+    column_info }o--o| column_info : "引用维度字段(自引用FK)"
+    column_info ||--o{ column_metric : "参与多个指标(FK)"
+    metric_info ||--o{ column_metric : "依赖多个字段(FK)"

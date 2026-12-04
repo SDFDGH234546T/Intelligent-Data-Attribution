@@ -7,12 +7,14 @@ from app.metadata.models.catalog import ColumnInfo, ColumnKey, column_resource_k
 from app.metadata.repositories.semantic_index import SemanticIndexRepo
 
 
+# 【字段语义索引仓储】管理 data-agent-column 索引的字段全文与向量检索读写（AsyncElasticsearch -> 字段索引操作能力）。
 class ColumnESRepo(SemanticIndexRepo[ColumnInfo, ColumnKey]):
     """字段全文与向量索引存储。"""
 
     _index_name = "data-agent-column"
     _payload_type = ColumnInfo
 
+    # 【构造字段白名单过滤条件】将允许检索的 (表名, 字段名) 集合转为有序 ES terms 过滤条件（catalog_keys 集合 -> ES filter DSL 字典）。
     @staticmethod
     def _resource_filter(catalog_keys: frozenset[ColumnKey]) -> dict[str, Any]:
         """构造字段资源键白名单过滤条件。"""

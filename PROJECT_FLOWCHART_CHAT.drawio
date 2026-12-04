@@ -1,0 +1,304 @@
+<mxfile host="app.diagrams.net" modified="2026-12-03T15:30:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="chat-flowchart" name="智能问数与分析主链路">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1750" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <!-- 标题 -->
+        <mxCell id="TITLE_BANNER" value="智能问数与分析主链路流程图" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontFamily=Microsoft YaHei;fontSize=20;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="610" y="10" width="280" height="40" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 节点定义 ==================== -->
+
+        <!-- 入口 -->
+        <mxCell id="U" value="用户发起问数请求" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=13;fontStyle=1;fontColor=#1E3A8A;" vertex="1" parent="1">
+          <mxGeometry x="410" y="70" width="220" height="46" as="geometry"/>
+        </mxCell>
+
+        <!-- 前置判断与拒绝终态 -->
+        <mxCell id="AUTH" value="用户身份是否有效？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="390" y="155" width="260" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="ERR_AUTH" value="拒绝访问：提示重新选择用户" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="760" y="168" width="250" height="46" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="CONFLICT" value="同会话是否已有运行中任务？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="375" y="268" width="290" height="74" as="geometry"/>
+        </mxCell>
+        <mxCell id="ERR_CONFLICT" value="拒绝请求：提示任务进行中" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="760" y="282" width="250" height="46" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="CONV" value="会话是否存在且归属当前用户？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="370" y="385" width="300" height="76" as="geometry"/>
+        </mxCell>
+        <mxCell id="ERR_CONV" value="拒绝请求：提示会话不存在" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="760" y="400" width="250" height="46" as="geometry"/>
+        </mxCell>
+
+        <!-- 受理与旁路标题 -->
+        <mxCell id="ACCEPT" value="受理请求并将草稿会话转为正式会话" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0F9FF;strokeColor=#0284C7;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="380" y="505" width="280" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="TITLE" value="旁路异步生成正式标题&#xa;（失败则保留提问截断标题）" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#F8FAFC;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="760" y="505" width="290" height="52" as="geometry"/>
+        </mxCell>
+
+        <!-- 规划与路由 -->
+        <mxCell id="PLANNER" value="规划智能体加载历史状态并拆解任务" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F3FF;strokeColor=#7C3AED;strokeWidth=1.8;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#3B0764;" vertex="1" parent="1">
+          <mxGeometry x="380" y="605" width="280" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="ROUTE" value="规划决策：&#xa;下一步协作动作？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.8;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="380" y="710" width="280" height="78" as="geometry"/>
+        </mxCell>
+
+        <!-- 运行异常与主动停止兜底 -->
+        <mxCell id="ERR_RUN" value="运行异常兜底：发送失败提示并结束本轮" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="605" width="310" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="STOP" value="主动停止兜底：中止任务并仅发送结束信号" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#9A3412;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="723" width="310" height="52" as="geometry"/>
+        </mxCell>
+
+        <!-- 多智能体协作节点 -->
+        <mxCell id="EXP_RECALL" value="数据探查：混合检索字段、指标与取值元数据&#xa;（单路失败局部降级）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECFEFF;strokeColor=#0891B2;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="60" y="885" width="290" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="ANALYST" value="数据分析：在隔离环境中运行分析脚本&#xa;并产出图表或报告" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="415" y="885" width="280" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="REVIEWER" value="质量复核：在隔离环境中校验逻辑&#xa;与交付产物" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDF4;strokeColor=#16A34A;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="760" y="885" width="280" height="64" as="geometry"/>
+        </mxCell>
+
+        <!-- 数据探查与取数子链 -->
+        <mxCell id="SQL_GUARD" value="取数语句是否通过&#xa;只读安全校验？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="65" y="1025" width="280" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="SQL_PERM" value="当前账号是否具备&#xa;数仓访问权限？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="65" y="1175" width="280" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="SQL_EXEC" value="执行只读取数并将全量结果写入隔离工作区" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECFEFF;strokeColor=#0891B2;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1330" width="290" height="58" as="geometry"/>
+        </mxCell>
+
+        <!-- 错误反馈与权限终止 -->
+        <mxCell id="TOOL_FB" value="向智能体反馈校验、超时或脚本错误供修正" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#9A3412;" vertex="1" parent="1">
+          <mxGeometry x="560" y="1185" width="300" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="ERR_PERM" value="终止分析：直接告知无数据权限且不再重试" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="450" y="1460" width="290" height="56" as="geometry"/>
+        </mxCell>
+
+        <!-- 汇总与最终输出 -->
+        <mxCell id="FINAL" value="汇总最终结论并提取有效分析产物" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECFDF5;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#065F46;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="1460" width="290" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="OUT" value="持久化会话状态并流式输出最终结果与结束信号" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#047857;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=13;fontStyle=1;fontColor=#064E3B;" vertex="1" parent="1">
+          <mxGeometry x="760" y="1600" width="360" height="54" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 连线定义 ==================== -->
+
+        <!-- 主干前置流 -->
+        <mxCell id="E_U_AUTH" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1" source="U" target="AUTH">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_AUTH_NO" value="否" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="AUTH" target="ERR_AUTH">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_AUTH_YES" value="是" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#059669;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="AUTH" target="CONFLICT">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_CONF_YES" value="是" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="CONFLICT" target="ERR_CONFLICT">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_CONF_NO" value="否" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#059669;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="CONFLICT" target="CONV">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_CONV_NO" value="否" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="CONV" target="ERR_CONV">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_CONV_YES" value="是" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#059669;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="CONV" target="ACCEPT">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_ACC_TITLE" value="首次提问或默认标题" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#64748B;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#475569;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ACCEPT" target="TITLE">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_ACC_PLAN" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1" source="ACCEPT" target="PLANNER">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- PLANNER 异常与主线 -->
+        <mxCell id="E_PLAN_ERR" value="环境初始化或模型调用异常" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#DC2626;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="PLANNER" target="ERR_RUN">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_PLAN_STOP" value="收到主动停止指令" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#EA580C;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#EA580C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="PLANNER" target="STOP">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="760" y="645"/>
+              <mxPoint x="760" y="738"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_PLAN_ROUTE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1" source="PLANNER" target="ROUTE">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- ROUTE 异常与停止 -->
+        <mxCell id="E_ROUTE_ERR" value="运行期未捕获异常" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#DC2626;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ROUTE" target="ERR_RUN">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="930" y="728"/>
+              <mxPoint x="930" y="645"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_ROUTE_STOP" value="收到主动停止指令" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#EA580C;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#EA580C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ROUTE" target="STOP">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- ROUTE 四个协作分流 -->
+        <mxCell id="E_ROUTE_EXP" value="需查结构或取数" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#0891B2;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#0E7490;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ROUTE" target="EXP_RECALL">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="205" y="749"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_ROUTE_ANA" value="需计算归因/绘图/报告" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#1D4ED8;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ROUTE" target="ANALYST">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_ROUTE_REV" value="需核验口径与一致性" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#15803D;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ROUTE" target="REVIEWER">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="788"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_ROUTE_FINAL" value="信息充分可直接作答" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.6;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#047857;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ROUTE" target="FINAL">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1295" y="810"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 数据探查与取数流转 -->
+        <mxCell id="E_EXP_ROUTE" value="仅确认结构或检索异常" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#0891B2;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#0E7490;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="EXP_RECALL" target="ROUTE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="25" y="917"/>
+              <mxPoint x="25" y="730"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_EXP_GUARD" value="需要查询业务数据" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#475569;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#334155;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="EXP_RECALL" target="SQL_GUARD">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_GUARD_NO" value="否（非只读或语法非法）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#EA580C;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="SQL_GUARD" target="TOOL_FB">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="460" y="1064"/>
+              <mxPoint x="460" y="1200"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_GUARD_YES" value="是" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#059669;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="SQL_GUARD" target="SQL_PERM">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_PERM_NO" value="否" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="SQL_PERM" target="ERR_PERM">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="395" y="1214"/>
+              <mxPoint x="395" y="1488"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_PERM_YES" value="是" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#059669;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="SQL_PERM" target="SQL_EXEC">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E_EXEC_FB" value="超时、凭据或结果结构异常" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#EA580C;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="SQL_EXEC" target="TOOL_FB">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="710" y="1359"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_EXEC_ROUTE" value="成功并带回样本摘要" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#047857;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="SQL_EXEC" target="ROUTE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="25" y="1359"/>
+              <mxPoint x="25" y="765"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 数据分析与质量复核回流 / 报错 -->
+        <mxCell id="E_ANA_ROUTE" value="产出分析结果" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2563EB;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#1D4ED8;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ANALYST" target="ROUTE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="390" y="917"/>
+              <mxPoint x="390" y="830"/>
+              <mxPoint x="480" y="830"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_ANA_FB" value="脚本失败或异常中断" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#EA580C;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ANALYST" target="TOOL_FB">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="620" y="1020"/>
+              <mxPoint x="620" y="1185"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_REV_ROUTE" value="返回核查结论" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#16A34A;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#15803D;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="REVIEWER" target="ROUTE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1075" y="917"/>
+              <mxPoint x="1075" y="830"/>
+              <mxPoint x="600" y="830"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_REV_FB" value="核查执行异常" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#EA580C;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="REVIEWER" target="TOOL_FB">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="810" y="1040"/>
+              <mxPoint x="810" y="1185"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- TOOL_FB 回流 ROUTE -->
+        <mxCell id="E_FB_ROUTE" value="返回错误上下文供修正" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="TOOL_FB" target="ROUTE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1105" y="1214"/>
+              <mxPoint x="1105" y="768"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 最终汇总输出 -->
+        <mxCell id="E_ERRPERM_OUT" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#DC2626;strokeWidth=1.5;" edge="1" parent="1" source="ERR_PERM" target="OUT">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="595" y="1627"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E_FINAL_OUT" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#059669;strokeWidth=1.6;" edge="1" parent="1" source="FINAL" target="OUT">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1295" y="1627"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

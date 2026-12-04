@@ -1,0 +1,354 @@
+
+5. 元数据模块_上
+
+   5.1 元数据方案说明
+
+      1. 问题 + 元数据种类
+         模型可以生成sql语句!但是他不知道我们项目有哪些表和列可以使用!
+         表和列的信息(元数据) -> 我们提供
+         提供的种类: 1. 表信息 2.列信息 3. 关联信息(多表查询) 4. 维度表的值信息  5.口径(公司私有 专属)
+
+      2. 我们如何提提供这些元信息? 后续的维护问题
+
+         1  表信息                                             yaml
+         2  列信息                                             yaml [名称/描述/别名]  + doris [类型/示例值 部分的展示为了格式]
+         3  关联信息                                           yaml
+         4  口径信息                                           大模型自己悟道 + 公司私有专有 yaml
+         5  枚举值信息  [北京地区  - 北京 上海 天津]               doris 查询某个列的全部去重信息    yaml -> 列名 -> index_values: true -> doris   作为条件值 + 枚举  绝大多数应该写成true  北京地区 -> 北京
+
+         只需要维护 yaml即可!
+
+         表信息 (表+列+引用关系+哪些列的值需要使用)
+
+              - name: dim_seller_info_zip
+                role: dim  [维度 值被引用 [主  id = 1  name = 支付宝  type =美元] |  fact 事实表 [子  渠道 = 1 ] 存储真实业务数据 <-- sql]
+                description: 商家一致性维度拉链表，每个商家业务版本一行。  # 描述 模型确定表的一个重要环节!
+                columns:
+                  - name: seller_sk   # 普通的列! 列名 描述 别名
+                    description: 商家维度代理键。
+                    alias: []
+                    index_values: false  # 我的值不会被查询 和 参考!
+                  - name: seller_type
+                    description: 商家类型。
+                    alias: []
+                    index_values: true   # 这个列可能被当做条件!  true [枚举值] 明确问题中的查询值!
+                  - name: country_code   1 [外键]
+                    description: 注册国家编码。
+                    alias: []
+                    index_values: false
+                    reference_t_name: dim_geo_region_zip   # 引用了 表名  [主表]
+                    reference_c_name: country_code         # 引用了 其他的列名 [主键]
+                  - name: dw_update_time
+                    description: 最近更新时间。
+                    alias: []
+                    index_values: false
+                value_index_cursor_column: dw_update_time {dw_update_time:2026/11/28 16:01} # 水位列 (增量更新 筛选的条件  >= dw_update_time)  index_values: true  1.  doris值 -> 读取 ->  es [全量] 2. 时间发展 值 增加  3. doris值 -> 读取 ->  es [增量]
+
+         口径信息 : 标准名词不需要添加口径! 训练模型针对公司业务提升模型的口径理解能力!
+              - name: 新增SPU数
+                description: 上架时间落在查询周期内的去重 SPU 数。
+                relevant_columns:
+                  - t_name: dim_spu_info_zip
+                    c_name: spu_id
+                  - t_name: dim_spu_info_zip
+                    c_name: on_shelf_time
+                  - t_name: dim_spu_info_zip
+                    c_name: effective_start_time
+                  - t_name: dim_spu_info_zip
+                    c_name: effective_end_time
+                  - t_name: dim_spu_info_zip
+                    c_name: is_current
+                  - t_name: dim_spu_info_zip
+                    c_name: is_deleted
+                alias:
+                  - 上新SPU数
+                  - 新品数
+      3. 数据存储问题设计
+
+          yaml
+                  ---> 全量  (表列 + 口径 + 值 ) | 增量 (值) --->  es ---> 语义 | 关键字  ->  列表信息  口径信息  条件列的值信息 -> 大模型 -> sql语句 .....
+          doris
+
+                                               doris
+                                                 |
+          yaml ->  pgsql(meta) ->  白名单  ->    es -> 问题 -> 检索 -> 关键信息 表名 列名 计算方式 参考值
+
+     4. 总结元数据设计
+
+        元数据如何提供的?
+        元数据是如何存储的?
+        元数据是如何更新的?
+        元数据是如何查询的?
+
+
+   目标: 操作pgsql meta库的数据的持久层 [存储 / 查询..]  操作doris查询doris表和列的信息
+
+   5.2 orm持久类设计
+
+        yaml -> 四张表对应的实体类 -> pgsql meta库  四张表 (table_info  column_info column_metric metric_info)
+
+        # 文件：app/metadata/models/catalog.py
+
+   5.3 元数据meta持久层实现  (四张的crud)
+        文件: metadata/config | error.py
+        位置: metadata/repositories/postgres.py
+             1. 导入数据 pgsql/meta 四张表  meta_config -> config.py -> pgsql
+             2. 全量更新查询         pgsql/meta [全量查询] -> es [全量更新]
+             3. 增量更新查询         pgsql/meta [查询水位信息] -> doris -> es [增量更新]
+
+   5.4 原数doris持久层信息查询
+        解释: 就是为meta提供表名校验/表的主键以及列的类型查询!  -> doris表的结构信息 ( id int primary key auto_increment)  -> 数据库 -> 信息表 我们表的结构信息
+             为es中提供真实值同时提供水位更新值查询(最大值)     -> doris表的数据处理 (真正表)
+
+        方法:  1. 全量更新  2. 增量更新 -> 数据   1. 表是否存在 2. 表的主键 3. 列的类型
+        技术点:
+               1. 理解表数据查询 -> 自己表的數據  和表结构查询的区别  -> 数据库自带的信息表 (tables / columns)
+               2. sql注入问题  -> sql core  -> collection.execute(text(sql -> 值 -> :key || 列名表名 不能使用 :key 普通的字符串拼接 '表名' '列名'),{key:value})
+               3. 大数据查询   -> 缓存工作    数据库 -> 分批  -> 我们 -> 分批-> es
+                 分批1   _connection.stream_scalars(
+                                                text(sql),
+                                                {"lower_bound": lower_bound, "upper_bound": upper_bound},
+                                                execution_options={"yield_per": batch_size},
+                 分批2: for result in  result.partitions(batch_size)  yield result
+
+   5.5  测试章节效果
+        导入脚本: app/metadata/check_metadata_source.py
+        测试效果: uv run python -m app.metadata.check_metadata_source
+
+6. 元数据处理(中)
+   6.1 章节实现介绍
+
+         主要目标: 并不是检索! [设计es中存储数据结构 / 提供es同步的方法 ] (关键字 ik + bm25  /  语义匹配  向量 + cosine)
+
+         TF(词频)-IDF(逆词频)[维护了一个词表 常规用词] :  关键词匹配打分算法 (老旧)    关键词 ->  文本段落  ->  出现 -> 分值 (高 -> 相关度高 / 相关度低)
+
+                        我们  -> 我们都是好青年! 好好学习,不迟到,不请假,不早退! 我们真的很好! 我们好! 大家好!  -> 高 1             3
+                                                                                                                 TF词频决定!
+                                哈哈哈,嘿嘿,二大爷忙啥呢最近,我们都想他了!!                               -> 低  2
+
+                                我们,哈哈我们,嘿嘿 我们!                                               -> 高  3  >  高1
+
+                        二狗子  -> 二狗子是啥? 你们知道么? 你们看过盗墓笔记么? 一直吃尸体长大的狗就叫作二狗子,二狗子可以拉船!  ->  高  4
+
+
+                        4 > [IDF 逆词频] 3  > [文本长度] 1 > [词频]  2
+
+                        TF-IDF -> 无节制 -> 命中的关键词多,分数会不断的累加!   1   100
+
+         BM25 : 优化了词频的限制!  不会随着词频的增加,分数无限的增加!!!
+
+   6.2  es中的数据存储结构如何设计?
+        查询 [华东地区] 的 [娃哈哈] 的 [销售总额]
+
+        原材料:
+            pgsql
+                    table_info
+                    column_info
+                    metric_info
+                                               ---> es中存储 [1.列的信息(table) 2.口径信息 3.值的信息 ]
+            doris
+                    value_info
+
+        存储设计:  看需求 (要啥数据,就分几类)  设计查询方式(查询方式/权重)
+
+            es:  数据分类存储 index [库]  / 数据可以理解成按[行]存储 [document]
+                 ik+bm25 || 语义和向量搜索
+
+                 列的信息 [索引] (名称 / 描述 / [别名,....])   [列的信息 / 列对应的表信息]
+                        列的数量 = 10 => 一个列 [2 - n] 条数据 => [20,20+别名数量和]
+                        名称(搜索 字符串) = 稠密向量 -> 列的整体信息 [1 列名 表名...]       <--- 关键字 [ * 8 ]
+                        描述(搜索 字符串) = 稠密向量 -> 列的整体信息 [1 列名 表名...]       <--- 关键字 [ * 6 ]
+                  一个列                                                        [名字/描述/别名 权重不同]
+                        别名(搜索 字符串) = 稠密向量 -> 列的整体信息 [1 列名 表名...]       <--- 关键字 [ * 4 ]
+                        别名(搜索 字符串) = 稠密向量 -> 列的整体信息 [1 列名 表名...]       <--- 关键字 [ * 4 ]
+
+                 口径的信息 [索引] (名称 / 描述 / [别名,....]) [口径信息]
+                        一个口径 [2-n] 条数据
+                        名称  = 稠密向量 -> 口径的整体信息
+                        描述  = 稠密向量 -> 口径的整体信息
+                        别名  = 稠密向量 -> 口径的整体信息
+                        别名  = 稠密向量 -> 口径的整体信息
+
+                 值的信息 [索引]                            [值得信息]
+                        一个值就是一条数据
+
+                        值  (稠密向量 没有向量搜索! )   where 后面条件值 用户模糊值 确定 并不是语义!
+
+           查询: 最终是如何获取列的信息? 列的整体信息
+
+                 一个列 / 一个口径 -> 每个查询两遍
+
+                               关键字      ->  关键字 + bm25 [1 2 38]
+                      列/口径                                         -> 融合 [rrf = 1/rank+50] -> top k
+                               稠密向量    ->  knn 向量检索    [-1 0 1]
+
+                 一个值 -> 每个查询一遍
+
+                      值(关键字 + bm25) -> 分 -> top k
+
+
+          查询细节: 关键字如何打分
+               [
+                  名称(搜索 字符串)    -> 关键字 *  8
+                  描述(搜索 字符串)    -> 关键字 *  6
+                                                            -> 累加 | 最高 (选 宁吃仙桃一个,不吃烂桃一筐)
+                  别名(搜索 字符串)    -> 关键字 *  4
+                  别名(搜索 字符串)    -> 关键字 *  4
+               ]
+
+
+   6.3  存储方案理解总结
+
+       1. 为啥存储三份数据 [列 / 口径 / 值],没有表信息!
+       2. 为啥 列和口径要分成多份存储 (名称/描述/别名), 而值不需要!
+       3. 为啥 列和口径除了关键字还需要配向量检索,而值不需要向量检索!
+       4. 为啥 存储到es的id 不使用随机字符! 使用uuid5自己维护 [列->(表名,列名) 口径->(口径-表名-列名) 值->(表名->列名->值)]  方便更新! \
+       5. 大致理解 es是如何检索!
+
+                列  2 [关键字+向量] -> rrf -> top k
+
+                口  2 [关键字+向量] -> rrf -> top k
+
+                值  1 [关键字] -> top k
+
+   ...
+
+7. es使用扩展
+   7.1  es介绍
+        非关系型数据库,擅长文本片段查询 (倒排索引) + 向量检索!
+
+        index      库
+        document   行
+        field      字段
+        mapping    数据结构 (数据类型和约束)
+        倒排索引     b+
+        type[过时]  表
+
+   7.2 分词器
+       ik_max_word    ->  尽量大的切割  中国人  中国  中国人 国人
+       ik_smart       ->  合理的切合    中国人
+       standard       ->  英文分词器 中文 -> 一个一个字
+   7.3 索引操作
+       创建  put  /索引名
+       查看  get  /索引名
+       删除  del  /索引名
+
+   7.4 document crud
+       插入   post /索引/_doc/id 或者 不放 随机字符串  {"name":"张三"...}
+       删除   delete /索引/_doc/id
+       查看   get  /索引/_search   |  查看指定id   get  /索引/_doc/id
+       更新   覆盖  put /索引/_doc/id  {数据格式}    局部  put /索引/_update/id   {doc:{ filed名称 : 新的值 }}
+       指定索引的批量操作
+              post  /索引名/_bulk
+              {"index 插入": {"_id": 1 id值}}
+              {json数据}
+              {"index/create/delete" : {_id: id值}}
+              {}
+              ...
+              空格
+   7.5 mapping
+
+       mapping就是[索引]内部存储数据的格式和类型约束!  类似于 创建[表]的 数据类型 + 约束    id  bigint primary key auto_increment |  name varchar(20) not null
+
+       put /index  -> 没有mapping
+       mapping [有哪些字段/以及字段的类型] -> mappings
+
+       注意1: 索引创建可以不指定mapping,并且会根据插入的文档自动设置mapping , 但是数据类型可能不是我想要的! 或者没有配置正确的分词器(参数)
+       注意2: 绝大多数情况下,都会在创建索引的时候提前指定好mapping
+
+        # 先删除旧索引（mapping无法直接修改字段类型，重建需要先删索引）
+        DELETE /my_index
+
+        # 创建索引 + 完整mapping配置
+        PUT /my_index
+        {
+          "mappings": {
+            "properties": {
+              "title": {
+                "type": "text",                  // 主类型：text，支持分词全文检索
+                "analyzer": "ik_max_word",       // 写入文档时，使用ik细粒度分词
+                "search_analyzer": "ik_max_word", // 查询检索时，同样使用ik分词器
+                "fields": {
+                  "自定义": {                   // 子字段，自定义名称，约定俗成叫keyword
+                    "type": "keyword",
+                    "ignore_above": 256          // 文本超过256字符，不再为子字段建立索引，节省空间
+                  }
+                }
+              },
+              "category": {
+                "type": "keyword"
+              },
+              "price": {
+                "type": "integer"
+              },
+              "images": {
+                "type": "keyword",
+                "index": false                  // 不建立索引，仅用来存储展示，不能检索
+              }
+            }
+          }
+        }
+   7.6 DSL查询语句
+
+       1. 关键字匹配(text)
+
+          post /索引/_search
+
+          {
+             "query" : {
+                "mathc" : {
+                    "字段名" : "查询的内容"
+                }
+             }
+          }
+
+          比较逻辑:  查询内容 -> ik分词 -> 词1 词2 词3   ===  分 (词频 逆词频 长度 不会无限的加载)  ===   /索引/title -> ik -> 词1 词2
+
+          了解: 多个match 一起计算,取最高分!
+
+          POST /my_index/_search
+            {
+              "query": {
+                "multi_match": {
+                  "query": "华为智能手机",          // 检索文本，自动分词
+                  "fields": ["title","category"]  // 同时在title、category两个字段检索
+                }
+              }
+            }
+       2. 精准匹配(keyword)
+          {
+              "query" : {
+                 "term" : {
+                    "title.keyword" : {"value":"华为手机","case_insensitive":true -> 1 , "boost":8 -> * 8}
+                 }
+              }
+            }
+
+          多关键字精准命中  x  = 1 or  x= 2   == x in (1,2)
+
+          {
+              "query": {
+                "terms": {
+                  "title.keyword": [   // keyword精确匹配，满足数组里任意一个值就命中
+                    "华为手机",
+                    "小米手机"
+                  ]
+
+                  #
+
+                  "title.keyword":{ "value" : [1,2]}
+
+                }
+              }
+            }
+       3. 组合 keyword (trem) + text (match)
+
+   7.7 向量操作
+   7.8 了解python下的api操作
+
+今日内容总结:
+   1. repositories/source_doris.py [值查询/表名是否存在/列的类型/表的主键]
+   2. 中的介绍 元数据->具体的分类存储和存储格式
+      作业: 存储设计 你自己画一个图 (思维导图 / 流程图 / 手画 / 电脑) -> 拍照 -> 微信群
+   3. es的技术点补充 (分词器/index/document/mapping/dsl/向量/api)  [一定要过一遍]
+

@@ -11,6 +11,7 @@ from http import HTTPStatus
 from app.shared.errors.base import ProblemError
 
 
+# 【元数据校验失败异常】表示 YAML 结构错误、引用无效或源表不存在的客户端可感知异常（错误明细 -> 422 problem+json 响应）。
 class InvalidMetadataError(ProblemError):
     """元数据内容未通过校验：YAML 结构错、引用不存在的表/字段、源表不存在。
 
@@ -23,6 +24,7 @@ class InvalidMetadataError(ProblemError):
     status = HTTPStatus.UNPROCESSABLE_ENTITY  # 422：请求能解析，但内容不合规
 
 
+# 【元数据不存在异常】表示按表名、字段名或指标名在目录中查无记录的业务异常（错误明细 -> 404 problem+json 响应）。
 class MetadataNotFoundError(ProblemError):
     """按名字查不到元数据（表 / 字段 / 指标名对不上目录里的记录）。
 
@@ -34,6 +36,7 @@ class MetadataNotFoundError(ProblemError):
     status = HTTPStatus.NOT_FOUND  # 404：查的元数据不存在
 
 
+# 【语义索引文档损坏异常】表示在线检索读到无法反序列化的 ES 文档，用于运维告警（资源标签/索引名/文档 ID -> RuntimeError 告警异常）。
 class CorruptedSemanticIndexDocumentError(RuntimeError):
     """在线检索读取到无法反序列化的 Elasticsearch 文档（ES 里被人工改坏等情况）。
 
@@ -42,6 +45,7 @@ class CorruptedSemanticIndexDocumentError(RuntimeError):
     由人去修数据。继承 RuntimeError 就不进 problem+json 通道。
     """
 
+    # 【初始化损坏文档异常】保存损坏文档的索引名与文档 ID 并构造可读错误信息（resource_label/index_name/document_id -> 带定位属性的异常实例）。
     def __init__(
         self,
         *,

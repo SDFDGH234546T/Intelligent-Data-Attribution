@@ -17,6 +17,7 @@ SemanticTextType = Literal["name", "description", "alias"]
 ValueIndexSyncMode = Literal["full", "incremental"]
 
 
+# 【字段引入原因枚举】标记字段进入 SQL 召回上下文的六种来源，用于区分是否占用截断名额（枚举成员 -> 标准化引入原因字符串）。
 class InclusionReason(StrEnum):
     """
     字段进入召回上下文的六种引入原因（inclusion_reasons）
@@ -36,12 +37,14 @@ class InclusionReason(StrEnum):
     # 参与表的主键列：去重与聚合的粒度——不占名额
     PRIMARY_KEY = "primary_key"
 
+    # 【是否计入上下文名额】判断当前引入原因是否占用核心字段 30 条上限，仅直接命中与指标依赖占名额（InclusionReason 成员 -> 布尔值）。
     @property
     def counts_toward_limit(self) -> bool:
         """30 个名额只数"用户要的"两类；其余补多少条都不挤掉命中字段"""
         return self in (InclusionReason.DIRECT_MATCH, InclusionReason.METRIC_DEPENDENCY)
 
 
+# 【语义索引文档】表示待写入 ES 的单条拆分文档，承载单段文本、类型、向量与资源完整快照（资源拆分字段 -> 不可变 ES 文档载体）。
 @dataclass(frozen=True, slots=True)
 class SemanticIndexDocument:
     """
@@ -60,6 +63,7 @@ class SemanticIndexDocument:
     payload: dict[str, Any]
 
 
+# 【检索命中包装项】将 ES 还原出的业务对象与原始检索打分打包，供上层融合排序使用（item 与 score -> 泛型 SearchHit 对象）。
 @dataclass(frozen=True, slots=True)
 class SearchHit[SearchItemT]:
     """检索命中的通用包装对象：把原始资源对象和ES打分包在一起"""
@@ -67,6 +71,7 @@ class SearchHit[SearchItemT]:
     score: float       # ES原始分（如 7.31），用于排序、分组去重
 
 
+# 【语义资源召回请求】定义 Agent 发起元数据语义检索时的检索词、资源类型与每类数量上限（外部请求参数 -> 校验归一化后的请求模型）。
 class SemanticResourceRecallRequest(BaseModel):
     """
     对外的召回入参模型，Agent调用这个接口发起语义检索
@@ -89,6 +94,7 @@ class SemanticResourceRecallRequest(BaseModel):
         default=5, ge=1, le=20, description="每类候选的最大数量，范围 1 到 20"
     )
 
+    # 【规范化检索词列表】对输入检索词去首尾空白、过滤空串并保序去重，空结果则报错（原始 terms 列表 -> 清洗去重后的非空检索词列表）。
     @field_validator("terms")
     @classmethod
     def normalize_string_list(cls, values: list[str]) -> list[str]:
@@ -100,6 +106,7 @@ class SemanticResourceRecallRequest(BaseModel):
             raise ValueError("terms 至少需要一个非空检索词")
         return normalized
 
+    # 【资源类型去重】对请求的资源类型列表保序去重，避免重复执行同类检索（原始 resource_types 列表 -> 去重后的资源类型列表）。
     @field_validator("resource_types")
     @classmethod
     def deduplicate_resource_types(
@@ -109,6 +116,7 @@ class SemanticResourceRecallRequest(BaseModel):
         return list(dict.fromkeys(values))
 
 
+# 【字段召回结果】返回给 Agent 的单个字段元信息、样例值、外键引用、引入原因与相关性分（内部字段上下文 -> 响应字段模型）。
 class SemanticColumnRecallResult(BaseModel):
     """召回结果-字段：找到的表字段信息，Agent用来确定SQL可以使用哪些列"""
     t_name: str                  # 表名（如 "dim_date"）
@@ -123,6 +131,7 @@ class SemanticColumnRecallResult(BaseModel):
     rank_score: float | None      # 融合排序分（如 7.31），非命中带入时为 None
 
 
+# 【指标召回结果】返回给 Agent 的业务指标名称、口径描述、别名、依赖字段与归一化得分（指标实体与分数 -> 响应指标模型）。
 class SemanticMetricRecallResult(BaseModel):
     """召回结果-指标：找到指标，包含口径和依赖字段，Agent直接用来拼聚合SQL"""
     name: str         # 指标名（如 "页面浏览量"）
@@ -133,6 +142,7 @@ class SemanticMetricRecallResult(BaseModel):
     rank_score: float  # 融合排序分（如 29.08）
 
 
+# 【字段取值召回结果】返回给 Agent 的候选枚举值、所属表字段及相关性分，用于拼接过滤条件（取值三元组与分数 -> 响应取值模型）。
 class SemanticValueRecallResult(BaseModel):
     """召回结果-枚举取值：找到字段的合法枚举值，用于拼接SQL IN()条件"""
     value: str          # 枚举值（如 "朝阳乡"）
@@ -141,6 +151,7 @@ class SemanticValueRecallResult(BaseModel):
     rank_score: float   # 相关性分（如 11.64）
 
 
+# 【表上下文信息】提供参与召回结果的数据表角色、描述与逻辑主键，辅助 Agent 生成 JOIN 与聚合 SQL（TableInfo -> 响应表上下文模型）。
 class SemanticTableContext(BaseModel):
     """命中字段所属表的附加信息，拼SQL的时候用来参考表角色、主键"""
     name: str         # 表名（如 "dim_date"）
@@ -149,6 +160,7 @@ class SemanticTableContext(BaseModel):
     primary_key_columns: list[str]  # 逻辑主键列（如 ["date_key"]）
 
 
+# 【单通道检索失败记录】记录某类资源在全文或向量通道上的失败范围，用于支撑 partial 降级响应（资源类型/通道/检索词 -> 不可变失败记录）。
 class SemanticRecallFailure(BaseModel):
     """单条检索通道失败记录：记录哪一类资源、哪种检索方式、哪个关键词失败"""
     model_config = ConfigDict(frozen=True)
@@ -158,6 +170,7 @@ class SemanticRecallFailure(BaseModel):
     term: str | None  # 失败的检索词（如 "类目"），系统级失败为 None
 
 
+# 【语义资源召回响应】汇总三类召回候选、表上下文、失败清单、告警与截断标记的最终响应体（装配结果 -> 返回给 Agent 的完整响应）。
 class SemanticResourceRecallResponse(BaseModel):
     """
     召回接口最终返回给Agent的完整响应体

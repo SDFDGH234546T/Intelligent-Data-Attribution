@@ -40,6 +40,7 @@ from app.metadata.repositories.value_index import ValueESRepo
 from app.shared.clients.embedding_client_manager import EmbeddingClient
 
 
+# 【解析元数据 YAML】将 YAML 字节流解码并依次执行结构校验与跨条目关系校验，失败统一转为业务异常（YAML bytes -> 校验通过的 MetaConfig 对象）。
 def parse_metadata_yaml(content: bytes) -> MetaConfig:
     """作用：把上传的 YAML 字节流转成校验通过的 MetaConfig，所有失败转成业务异常。"""
     # 实现步骤：
@@ -81,6 +82,7 @@ def parse_metadata_yaml(content: bytes) -> MetaConfig:
         ) from exc
 
 
+# 【校验元数据跨条目规则】检查表名、指标名、表内列名重复以及字段外键和指标依赖字段的存在性（MetaConfig -> 校验通过返回 None，违规抛 InvalidMetadataError）。
 def _validate_metadata_config(config: MetaConfig) -> None:
     """作用：校验 pydantic 管不到的跨条目关系：重名与引用存在性。"""
     # 实现步骤：
@@ -129,11 +131,13 @@ def _validate_metadata_config(config: MetaConfig) -> None:
 
 
 
+# 【元数据索引同步服务】负责全量导入元数据目录与三份 ES 索引，以及按水位增量同步字段枚举值（六大仓储与客户端 -> 元数据全量/增量导入能力）。
 class MetaIndexService:
     """导入元数据并同步字段、字段值和指标检索索引。"""
 
     _embedding_batch_size = 64
 
+    # 【初始化元数据索引服务】注入 PG、Doris、三份 ES 仓储与向量客户端，并初始化同批次上界缓存（六个依赖对象 -> MetaIndexService 实例）。
     def __init__(
         self,
         meta_repo: MetaPGRepo,
@@ -162,6 +166,7 @@ class MetaIndexService:
         # 同一次批量同步里缓存每个 (表, 游标列) 的上界，同表多字段不重复查 max
         self._value_upper_bounds: dict[tuple[str, str], Any] = {}
 
+    # 【全量导入元数据】校验 Doris 源表后重建三份 ES 索引、单事务替换 PG 目录并构建字段/指标/取值全部索引（MetaConfig -> 全量更新 PG 与 ES）。
     async def import_full(self, meta_config: MetaConfig) -> None:
         """作用：全量导入入口——校验源表后替换 PG 目录，重建三份索引。"""
         # 实现步骤：
@@ -203,6 +208,7 @@ class MetaIndexService:
         logger.info("字段取值索引构建完成")
         logger.info("元数据全量导入完成")
 
+    # 【增量同步字段取值】筛选出配置了游标列且开启取值索引的字段，按水位窗口增量同步到 ES 并推进水位（无入参 -> 增量刷新取值索引与 PG 水位）。
     async def import_incremental_values(self) -> None:
         """作用：增量同步入口——只刷新配了游标列且开启 index_values 的字段取值。"""
         # 实现步骤：
@@ -239,6 +245,7 @@ class MetaIndexService:
         logger.info("字段取值增量导入完成")
 
 
+    # 【构建并校验元数据实体】逐表校验 Doris 源表、游标列与字段存在性，结合真实主键/类型/样例构造三类实体（MetaConfig -> (tables, columns, metrics) 元组）。
     async def _build_metadata(
         self,
         meta_config: MetaConfig,
@@ -347,6 +354,7 @@ class MetaIndexService:
         ]
         return table_infos, column_infos, metric_infos
 
+    # 【构建字段语义索引】将全部字段实体拆分为带向量的语义文档并批量写入字段 ES 索引（ColumnInfo 列表 -> 写入 data-agent-column 索引）。
     async def _build_column_indexes(self, columns: list[ColumnInfo]) -> None:
         """作用：把字段实体转成语义文档并写入字段索引。"""
         # 实现步骤：拍平成 (resource_key, payload) → 生成向量文档 → 批量写入
@@ -376,6 +384,7 @@ class MetaIndexService:
         # 批量写入字段索引（内部含向量、uuid5 文档 id 与统一 refresh）
         await self._column_repo.write_documents(documents)
 
+    # 【构建指标语义索引】将全部指标实体拆分为带向量的语义文档并批量写入指标 ES 索引（MetricInfo 列表 -> 写入 data-agent-metric 索引）。
     async def _build_metric_indexes(self, metrics: list[MetricInfo]) -> None:
         """作用：把指标实体转成语义文档并写入指标索引。"""
         # 实现步骤：拍平成 (resource_key, payload) → 生成向量文档 → 批量写入
@@ -399,6 +408,7 @@ class MetaIndexService:
         # 批量写入指标索引
         await self._metric_repo.write_documents(documents)
 
+    # 【构建语义索引文档】按名称/描述/别名拆分资源文本并做 NFC 去重，分批向量化后组装确定性 UUID5 文档（resource_type 与资源列表 -> SemanticIndexDocument 列表）。
     async def _build_semantic_documents(
             self,
             resource_type: str,
@@ -493,6 +503,7 @@ class MetaIndexService:
         # 958 个字段走完，返回 2163 条文档，交给 write_documents 批量写进 data-agent-column
         return documents
 
+    # 【批量同步字段取值】清空本轮上界缓存并对字段键保序去重后，逐个同步取值索引并独立推进水位（column_keys 与 sync mode -> 逐列完成取值同步）。
     async def _sync_column_values(
         self,
         column_keys: list[ColumnKey],    # [(表名,列名),(表名,列名),...]
@@ -512,6 +523,7 @@ class MetaIndexService:
             )
 
 
+    # 【同步单列取值索引】读取字段游标配置与旧水位，写入 ES 取值并在成功后提交新水位到 PG（t_name/c_name/requested_mode -> 更新 ES 取值与 PG 水位）。
     async def _sync_column_value_index(
             self,
             t_name: str,
@@ -552,6 +564,7 @@ class MetaIndexService:
         )
 
 
+    # 【执行取值扫描与写入】按全量或增量模式从 Doris 流式拉取值并写入 ES，刷新后返回写入条数与新水位（表/列/游标配置/旧水位/mode -> (写入数, 新水位)）。
     async def _run_value_sync(
             self,
             t_name: str,  # 本次要读取和同步的表名
@@ -611,6 +624,7 @@ class MetaIndexService:
         return read_count, new_cursor
 
 
+    # 【获取并缓存同步上界】查询表游标列当前最大值并在同批次内缓存，避免同表多列重复查库（table 与 cursor 列名 -> 当前最大水位值）。
     async def _value_upper_bound(self, table: str, cursor: str) -> Any:
         """作用：读某表某游标列的当前最大值，同一批次内只查一次。"""
         # 实现步骤：查缓存 → 未命中才查 Doris 并写缓存 → 返回
@@ -625,6 +639,7 @@ class MetaIndexService:
         return self._value_upper_bounds[key]
 
 
+    # 【消费并写入取值批次】遍历 Doris 异步取值流，过滤空值、转成 ValueInfo 并分批 upsert 到 ES（异步批次流/t_name/c_name -> 累计写入条数）。
     async def _upsert_value_batches(
             self,
             batches: AsyncIterator[list[Any]],
@@ -658,6 +673,7 @@ class MetaIndexService:
         return count
 
 
+    # 【序列化游标水位】将水位值连同类型标签编码为可存入 PG JSONB 的字典，保留日期与小数精度（原生水位值 -> {"type": ..., "value": ...} 字典）。
     @staticmethod
     def _serialize_cursor(value: Any) -> dict[str, object]:
         """作用：把水位值编码成可持久化的 JSON，连类型名一起存。"""
@@ -684,6 +700,7 @@ class MetaIndexService:
         raise TypeError(f"不支持的取值索引游标类型: {type(value).__name__}")
 
 
+    # 【反序列化游标水位】根据类型标签将 PG JSONB 中持久化的水位还原为 Doris 原始 Python 类型（水位字典 -> 原生 Python 水位值）。
     @staticmethod
     def _deserialize_cursor(payload: dict[str, Any]) -> Any:
         """作用：把持久化的 JSON 水位还原成 Doris 里的原类型。"""
@@ -717,6 +734,7 @@ class MetaIndexService:
         raise ValueError("取值索引游标状态格式无效")
 
 
+    # 【序列化字段枚举值】将字段非空原始值转为可写入 ES 的检索文本，日期类转为 ISO 字符串（原始值 -> 索引文本字符串）。
     @staticmethod
     def _serialize_value(value: Any) -> str:
         """作用：把字段原始值转成可检索的索引文本。"""

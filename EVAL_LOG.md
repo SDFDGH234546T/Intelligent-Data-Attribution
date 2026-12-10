@@ -4,28 +4,101 @@
 - **题库版本**：`evals/datasets/phase1_smoke.jsonl`（**v1.1，共 17 条冒烟集**：`smoke_004` 题面“仓库编码→仓库ID”对齐单表金标，移除双列歧义题 `smoke_010`；时间窗 `2026-01` ~ `2026-08`）
 - **模型配置**：LLM = `deepseek-flash` (`deepseek-deepseek-flash`) | Embedding = `BAAI/bge-m3` | L2 预算 = `planner <= 3, explorer <= 5`（禁用 `shell` 与 `analyst`/`reviewer`，最多 3 次纠错重试）
 - **基线参照**：`v0_baseline`（Commit `578740a`）
+- **指标口径 Lock**：`Delivered` = `status=="ok"` 且有最终交付；`CleanPass` = `Strict EX` 通过且 `Delivered`；`EarlyStop` = 触发 `early_stop_reason` 总比例（含已写 SQL 后第 5 轮被掐断）；`NoSQLBudget`（原 `BudgetExceeded`）= **仅指**耗尽预算且未产出任何业务 SQL（`BUDGET_EXCEEDED_NO_SQL`）的比例。
 
 ---
 
 ## 1. 总览对比表（一轮一行，单变量迭代）
 
-| Tag | Commit | 改动点 (单变量) | L1 ColRecall / AvgCols / EstTok | L2 Final EX / 1st-Pass | 回归 (+修/-破) | AvgTok / P95 | 结论 |
+| Tag | Commit | 改动点 (单变量) | L1 ColRecall / AvgCols / EstTok | L2 Strict EX / CleanPass / EarlyStop | 回归 (+修/-破) | AvgTok / P95 | 结论 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `v0_baseline` | `578740a` | L1 离线召回基线（`limit_per_type=5` 全量外键/主键级联） | oracle: 97.5% / 108.61 / 7.5k<br>raw: 98.6% / 93.11 / 6.3k | - | - | - | L1 基准 |
-| `v0_smoke_check` (`--limit 3`) | `578740a` | L2 3 题抽样基线（未改检索与 Prompt） | 同上 | 0.0% / 0.0% | - | 101.2k / 61.9s | L2 3 题基准 |
-| `exp1_fk_prune` | `578740a+` | 闭合外键剪枝（仅命中外键或目标表已命中时补入） | oracle: 95.3% / 52.28 / 4.1k<br>raw: 98.6% / 45.44 / 3.5k | 0.0% / 0.0%<br>(ValidSQL 66.7%) | +0 / -0 | 68.5k / 62.6s | **保留** |
-| `exp2_prompt_prune` (`--limit 3`) | `578740a+` | Prompt 控轮次与防冗余探查/拼串（`explorer` & `planner`） | 同上 | **33.3% / 0.0%**<br>(`smoke_003` 首过) | +1 / -0 | 75.0k / 113.2s | 保留 |
-| `exp2_es_conc3` (`--limit 3`) | `578740a+` | ES 查询并发上限 `8 → 3`（解决 SSH 隧道并发超时） | 同上 | **66.7% / 0.0%**<br>(`smoke_002, 003` 均过) | +2 / -0 | 69.0k / 131.9s | 保留 |
-| `exp1b_payload_trim` (`--limit 3`) | `578740a+` | 精简 `semantic_recall` 载荷（去空键+合并 `ref`） | 同上 | 33.3% / **33.3%**<br>(ValidSQL **100%**) | +1 / -1 | **60.9k** / 114.2s | 保留 |
-| `exp1b_full18` (**全量 18 题**) | `578740a+` | 同上，首次完整跑通全量 18 题摸底 | 同上 | **0.0% / 0.0%**<br>(ValidSQL **66.7%**) | - | **66.8k** / 246.0s | **旧环境基线（v1.0, 18题）** |
+| `v0_smoke_check` (`--limit 3`) | `578740a` | L2 3 题抽样基线（未改检索与 Prompt） | 同上 | 0.0% / 0.0% / - | - | 101.2k / 61.9s | L2 3 题基准 |
+| `exp1_fk_prune` | `578740a+` | 闭合外键剪枝（仅命中外键或目标表已命中时补入） | oracle: 95.3% / 52.28 / 4.1k<br>raw: 98.6% / 45.44 / 3.5k | 0.0% / 0.0% / -<br>(ValidSQL 66.7%) | +0 / -0 | 68.5k / 62.6s | **保留** |
+| `exp2_prompt_prune` (`--limit 3`) | `578740a+` | Prompt 控轮次与防冗余探查/拼串（`explorer` & `planner`） | 同上 | **33.3%** / - / -<br>(`smoke_003` 首过) | +1 / -0 | 75.0k / 113.2s | 保留 |
+| `exp2_es_conc3` (`--limit 3`) | `578740a+` | ES 查询并发上限 `8 → 3`（解决 SSH 隧道并发超时） | 同上 | **66.7%** / - / -<br>(`smoke_002, 003` 均过) | +2 / -0 | 69.0k / 131.9s | 保留 |
+| `exp1b_payload_trim` (`--limit 3`) | `578740a+` | 精简 `semantic_recall` 载荷（去空键+合并 `ref`） | 同上 | 33.3% / - / -<br>(ValidSQL **100%**) | +1 / -1 | **60.9k** / 114.2s | 保留 |
+| `exp1b_full18` (**全量 18 题**) | `578740a+` | 同上，首次完整跑通全量 18 题摸底 | 同上 | **0.0%** / 0.0% / -<br>(ValidSQL **66.7%**, NoSQLBudget 33.3%) | - | **66.8k** / 246.0s | **旧环境基线（v1.0, 18题）** |
 | **--- 分割线：以下修复评测环境（移除 `shell`/ES 并发8/`sandbox_stub` 路径） ---** | | | | | | | |
-| `exp2b_eng_fix` (**9 题未出 SQL 子集**) | `578740a+` | ES 并发 `3→8` + L2 移除 `shell` + 修复 `sandbox_stub` 路径（**未改 Prompt**） | 同上 | 0.0% / 0.0%<br>(ValidSQL **88.9%**, BudgetExceeded **0%**) | - | **62.6k** / 74.1s | **保留（工程修复达标）** |
+| `exp2b_eng_fix` (**9 题未出 SQL 子集**) | `578740a+` | ES 并发 `3→8` + L2 移除 `shell` + 修复 `sandbox_stub` 路径（**未改 Prompt**） | 同上 | 0.0% / 0.0% / -<br>(ValidSQL **88.9%**, NoSQLBudget **0%**) | - | **62.6k** / 74.1s | **保留（工程修复达标）** |
 | **--- 分割线：题库变更 `v1.0 (18题) → v1.1 (17题)`（修正 `smoke_004` 题面、移除 `smoke_010`） ---** | | | | | | | |
-| `v1_baseline_clean` (**新全量基线 17 题**) | `578740a+` | 新环境 + 题库 `v1.1`（17题），**未改 Prompt** | 同上 | **5.9% / 5.9%**<br>(ValidSQL **100.0%**, Subset **35.3%**, AnySub **52.9%**) | - | **68.7k** / 74.4s | **新环境干净全量基线** |
+| `v1_baseline_clean` (**新全量基线 17 题**) | `578740a+` | 新环境 + 题库 `v1.1`（17题），**未改 Prompt** | 同上 | **5.9% / 5.9% / 76.5% (13/17)**<br>(Delivered **23.5%**, ValidSQL **100%**) | - | **68.7k** / 74.4s | **新环境干净全量基线** |
+| `exp2b_prompt_full17` (**全量 17 题**) | `578740a+` | `explorer/prompt.md` `# SQL 输出纪律` 收紧（目标列/小数率/禁合计行/止步） | 同上 | **58.8% / 35.3% / 52.9% (9/17)**<br>(Delivered **47.1%**, Subset **70.6%**) | **+9 / -0** | **61.5k** / 59.0s | **保留（重大突破）** |
+| `exp2c_full17` (**全量 17 题**) | `578740a+` | `planner` 原样精简委派 + `explorer` 成功下一轮直出文字不读写文件 | 同上 | **76.5% / 76.5% / 0.0% (0/17)**<br>(Delivered **100%**, Subset **94.1%**) | **+3 / -0** | **40.1k** / 42.9s | **保留（新 SOTA）** |
 
 ---
 
 ## 2. 分轮实验记录（倒序追加，最新在最上）
+
+### [exp2c_full17] `planner` 原样委派 + `explorer` 直出文字交付（全量 17 题） — 结论：保留（新 SOTA）
+- **变更边界 & 产物**：
+  - [resources/assistant/planner/prompt.md](resources/assistant/planner/prompt.md#L5)：精简 `task` 委派描述（原样转述问题，严禁自编公式、加 CSV/多列/多口径/合计行）；
+  - [resources/assistant/explorer/prompt.md](resources/assistant/explorer/prompt.md#L30)：主查询 SQL 成功后下一轮直接输出文字交付结论与 `path`，严禁 `read_file`/`write_file`；
+  - 全量产物：`evals/outputs/l2_exp2c_full17_20261210_062227.json`（耗时 10m31s，17 题全完、`0` 运行错误）。
+- **核心实测对比（vs `exp2b_prompt_full17` / `v1_baseline_clean`）**：
+  - `Strict EX`：**`58.8% → 76.5% (13/17)`（+17.7pp，+3 / -0 零退化；累计较基线 +70.6pp）**，13 题全为 `EX_FIRST_PASS`；
+  - `CleanPass`：**`35.3% → 76.5% (13/17)`（+41.2pp）**；`Delivered`：**`47.1% → 100.0% (17/17)`**；`EarlyStop`：**`52.9% (9/17) → 0.0% (0/17)`（彻底归零）**；
+  - `Subset-col EX`：**`70.6% → 94.1% (16/17)`**；`ValidSQL`：**`100.0%`**；
+  - `AvgTotalTokens`：**`61,493.4 → 40,133.7`（-34.7%，较基线 -41.6%）**，`CacheHit` `71.2%` | `P95`：**`59.02s → 42.91s`（-27.3%）**。
+- **剩余 4 题明细（全部仅 `列数不符`，0 行数/未完成错误）**：
+  - `smoke_011`（`SubsetCol=True`）：`pred=('rank_no', 'province_name', 'gmv')`，仅多带 `rank_no`；
+  - `smoke_013`（`SubsetCol=True`）：`pred=('repurchase_user_cnt', 'order_user_cnt', 'repurchase_rate')`，仅多带分母 `order_user_cnt`；
+  - `smoke_014`（`SubsetCol=True`）：`pred=('quality_issue_refund_cnt', 'refund_apply_cnt', 'quality_issue_refund_rate')`，仅多带分子分母列；
+  - `smoke_012`（`SubsetCol=False`）：`pred=('order_gmv', 'aov', 'valid_order_cnt')`，多带 `valid_order_cnt` 且 `order_gmv`/`aov` 口径与 `gold` 有细微偏差。
+- **下一步**：已达成 `76.5% CleanPass / 100% Delivered / 0% EarlyStop / 40.1k Tokens`，可按需进入 **Exp-3（Prompt Cache 与推理 Token 压缩）** 或微调禁止 `rank_no`/分子分母辅助列冲击 `90%+`。
+
+---
+
+### [exp2c_prep] `smoke_012~014` Planner 误导诊断 & `planner`/`explorer` Prompt 协同收紧 — 状态：已验证完成
+- **0-Token 诊断结果（`smoke_012, 013, 014` `Planner` 委派描述 vs 原题）**：
+  - `smoke_012`：`Planner` 自行硬写了错误公式 `客单价（AOV）= 下单 GMV / 下单订单数`（未排除取消/关闭订单）并要求“并附订单数”，导致 `Explorer` 照算成 `4883.03`（金标 `4857.35`）且多出 `order_cnt` 列；
+  - `smoke_013`：`Planner` 拍脑袋定义“跨月老客复购”（5 月之前也曾下单）并要求“保存用户数明细 CSV”，导致 `Explorer` 输出 2,910 行明细表而非“5 月内复购”1 行汇总；
+  - `smoke_014`：`Planner` 强行建议分母用“7 月支付成功订单数/金额”并要求多口径与维度拆分，导致 `Explorer` 算出 `0.01436`（8 列）而非退款明细口径（`51/273 = 0.18681`）。
+- **已落地修改**：
+  1. [resources/assistant/planner/prompt.md](resources/assistant/planner/prompt.md#L5)：约束 `Planner` 委派 `explorer` 时**几乎原样转述用户原始问题与时间基准，只保留必要约束**；**严禁**自行编造指标公式或分子分母口径，**严禁**额外要求“保存为 CSV”“附带辅助列/行数/合计行/多口径对照”或“口径说明/列全库表清单/核验主键唯一性”；
+  2. [resources/assistant/explorer/prompt.md](resources/assistant/explorer/prompt.md#L30)：新增“**主查询 SQL 执行成功后，下一轮直接输出文字交付结论与工具返回的 `path`，禁止再调用 `read_file` 读取或 `write_file`/`edit_file` 重写结果文件**”，用于压低 `EarlyStop` 比例（当前 9/17）并提升 `CleanPass`（当前 6/17）。
+- **加载校验**：`SYSTEM_PROMPTS["planner"]` 与 `SYSTEM_PROMPTS["explorer"]` 均已验证加载一致。
+- **下一步**：运行全量 17 题 `uv run python -m evals.run_l2 --tag exp2c_full17`，对比 `exp2b_prompt_full17` 的 `Strict EX`、`CleanPass`、`Delivered` 与 `EarlyStop`。
+
+---
+
+### [exp2b_prompt_full17] `explorer/prompt.md` 输出纪律与止步收紧（全量 17 题） — 结论：保留（Strict EX +52.9pp）
+- **变更边界 & 产物**：
+  - 修改 [resources/assistant/explorer/prompt.md](resources/assistant/explorer/prompt.md)：新增 `# SQL 输出纪律`（只选目标列、直接算最终指标、率类默认输出小数、禁止合计行与多口径并列、严格核对排序与 `LIMIT`），并强化“主 SQL 成功即止”；
+  - 全量产物：`evals/outputs/l2_exp2b_prompt_full17_20261210_054801.json`（耗时 13m20s，17 题全完、`0` 运行错误）。
+- **核心实测对比（vs `v1_baseline_clean`）**：
+  - `Strict EX`：**`5.9% (1/17) → 58.8% (10/17)`（+52.9pp，+9 / -0 零退化）**，且 10 题全部为 **`EX_FIRST_PASS`（一次过）**；
+  - `CleanPass`：**`5.9% (1/17) → 35.3% (6/17)`**（`smoke_002, 005, 006, 007, 016, 018`）；`Delivered`：**`23.5% (4/17) → 47.1% (8/17)`**；`EarlyStop`：**`76.5% (13/17) → 52.9% (9/17)`**（`smoke_001, 003, 004, 017` 虽 SQL 正确但第 5 轮触发 `budget_exceeded` 强停）；
+  - `Subset-col EX`：**`35.3% (6/17) → 70.6% (12/17)`（+35.3pp）**；
+  - `ValidSQL`：**`100.0%`（17/17）** | `NoSQLBudget`：**`0.0%`（0/17）**；
+  - `AvgTotalTokens`：**`68,735.4 → 61,493.4`（-10.5%）**，`CacheHit` **`80.4%`** | `P95`：**`74.44s → 59.02s`（-20.7%）**。
+- **剩余 7 道 `WRONG_RESULT` 归因**：
+  1. **数值全对仅多选 2 列（2 题 `SubsetCol=True`）**：`smoke_008`（多 `bounces`, `bounce_rate_pct`）、`smoke_009`（已正确按 `category_name` + `LIMIT 5`，仅多 `category_id`, `order_cnt`）；
+  2. **末尾核验 SQL 覆盖（1 题）**：`smoke_011`（最后跑 1 行全月核验 SQL 覆盖省份 Top10）；
+  3. **擅自增加 `GROUP BY` 拆分维度（1 题）**：`smoke_015`（擅自按 `biz_date` 拆成 31 天）；
+  4. **复合指标口径偏差（3 题）**：`smoke_012`（`total_gmv` 对，但算 `aov` 未排除 `CANCELLED/CLOSED`）、`smoke_013`（输出 2910 行用户明细且跨月统计复购）、`smoke_014`（按订单口径算退款率 `0.01436`，金标为退款明细口径 `51/273=0.18681`）。
+- **下一步**：针对剩余 7 题可分两路：
+  - 提示词微调：补“禁止按问题未要求的字段做 `GROUP BY` 拆分”（修 `smoke_015`）及禁止“同时输出小数与百分比两列”（修 `smoke_008`）；
+  - 指标口径对齐（`smoke_012, 013, 014`）：核查 `recall_context` 召回的指标定义是否已包含 `客单价`、`复购率`、`质量问题退款率` 的分母/过滤说明。
+
+---
+
+### [exp2b_prompt_ready] `v1_baseline_clean` 10 题深度归因 & `explorer/prompt.md` 改版就绪 — 状态：已验证完成
+- **10 道 `AnySubset=False` 逐题归因与可覆盖性评估**（17 题中 `AnySubset` 命中 7 题，未命中 10 题）：
+  - **可被新 Prompt 直接覆盖（8 题）**：
+    - `[前置质量探查]`：`smoke_004`、`smoke_013`、`smoke_014`（其中 `smoke_014` 需同步控 `[小数/百分数]`）；
+    - `[合计行]` / `[多选列]`：`smoke_007`（`UNION ALL` 合计）、`smoke_008`（合计 + 多列 + `* 100`）、`smoke_017`（`GROUPING SETS` 总计）、`smoke_018`（`ROLLUP` 总计 + 多列）；
+    - `[擅自增加分组维度]`：`smoke_015`（擅按 `final_pay_status` 拆 2 行）。
+  - **存在口径/粒度偏差（2 题，部分覆盖）**：
+    - `smoke_009`（`[口径/粒度歧义]`：聚合到一级类目 `root_category_id` 而非 `category_name`）；
+    - `smoke_012`（`[指标口径偏差]` + `[只给中间列/多口径]`：算成有效 GMV 漏了全部下单 `total_gmv`）。
+  - **预期区间**：基于 `7` 题已有正确数值 + `8` 题可覆盖规则问题，新 Prompt 预期将 `Strict EX` 从 `5.9% (1/17)` 拉升至 **`65% ~ 88%（11~15 / 17 题）`**。
+- **已落地修改**：
+  - 更新 [resources/assistant/explorer/prompt.md](resources/assistant/explorer/prompt.md)：新增 `# SQL 输出纪律`（只选目标列、直接算最终指标、率类默认输出小数、禁止合计行与多口径并列、严格核对排序与 `LIMIT`），并在 `# 数据发现` / `# 查询与校验` 禁止前置质量/样本预览探查与主 SQL 成功后的补充查询。
+  - 已验证 `SYSTEM_PROMPTS["explorer"]` 加载一致。
+- **下一步**：运行 `uv run python -m evals.run_l2 --tag exp2b_prompt_smoke --limit 3` 冒烟或直接跑全量 17 题对比 `v1_baseline_clean`。
+
+---
 
 ### [v1_baseline_clean] 新环境 + 题库 v1.1（17 题）干净全量基线 — 结论：新全量基准建立
 - **变更边界 & 产物**：

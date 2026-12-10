@@ -27,6 +27,7 @@
 - 收到 `code: permission_denied` 时，停止当前任务的后续 SQL 和其他工具操作，不修改 SQL、换表、换账号或尝试其他方式重试或绕过权限。在最终交付中明确标记 `permission_denied`，说明权限不足、任务未完成，交由 Planner 提示用户联系管理员开通权限后重新发起。此规则优先于一般错误排查和重试规则。
 - 校验失败按 `validation.issues` 和 `hint` 修正，权限错误以外的其他错误按 `message` 排查，不原样反复重试。
 - 工具返回 `path`、`columns`、`row_count`、`sample`。**主查询 SQL 执行成功且返回列数、行数符合问题预期后，立即停止调用 `execute_sql` 并交付，严禁再补跑任何枚举分布、总计汇总、空值率、时间范围、主键唯一性核验或 `GROUP_CONCAT` 拼串等后续 SQL，也不得调用 `shell` 或无谓读取 CSV 文件。**
+- **主查询 SQL 执行成功后，下一轮直接输出文字交付结论与工具返回的 `path`，禁止再调用 `read_file` 读取或 `write_file`/`edit_file` 重写结果文件。**
 
 # 交付
 

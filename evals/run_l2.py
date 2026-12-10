@@ -44,10 +44,13 @@ def main() -> None:
     s = result["summary"]
     print(f"\n=== L2 评测完成: {result['eval_run_id']} ===")
     print(
-        f"Final EX={s['final_ex']:.1%} "
-        f"(First-Pass={s['first_pass_ex']:.1%}, Retry={s['retry_pass_rate']:.1%}) | "
+        f"StrictEX={s['final_ex']:.1%} | "
+        f"CleanPass={s.get('clean_pass_rate', 0.0):.1%} | "
+        f"Delivered={s.get('delivered_rate', 0.0):.1%} | "
+        f"EarlyStop={s.get('early_stop_rate', 0.0):.1%} | "
+        f"FirstPass={s['first_pass_ex']:.1%} | Retry={s['retry_pass_rate']:.1%} | "
         f"ValidSQL={s['sql_valid_rate']:.1%} | "
-        f"BudgetExceeded={s['budget_exceeded_rate']:.1%} | "
+        f"NoSQLBudget={s.get('budget_exceeded_no_sql_rate', s['budget_exceeded_rate']):.1%} | "
         f"AvgTokens={s['avg_total_tokens']} (cache={s['cache_hit_ratio']:.1%}) | "
         f"AvgRounds={s['avg_llm_rounds']} | "
         f"P95={s['p95_latency_s']}s"

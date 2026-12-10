@@ -22,9 +22,9 @@ from evals.reports.diff_report import build_l1_diff_markdown, build_l2_diff_mark
 from evals.validate_dataset import load_dataset, validate_metadata_references
 
 
-def test_smoke_dataset_has_18_valid_cases() -> None:
+def test_smoke_dataset_has_17_valid_cases() -> None:
     cases = load_dataset(Path("evals/datasets/phase1_smoke.jsonl"))
-    assert len(cases) == 18
+    assert len(cases) == 17
     errors = validate_metadata_references(cases, CONFIG_DIR / "meta_config.yaml")
     assert errors == []
 

@@ -139,18 +139,54 @@ def _build_l2_planner(
     )
 
 
+def _extract_final_text(invoke_result: Any) -> str:
+    if not isinstance(invoke_result, dict):
+        return ""
+    messages = invoke_result.get("messages") or []
+    for msg in reversed(messages):
+        content = getattr(msg, "content", None)
+        if content is None and isinstance(msg, dict):
+            content = msg.get("content")
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        if isinstance(content, list):
+            parts = [
+                str(block.get("text") or "")
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ]
+            joined = "".join(parts).strip()
+            if joined:
+                return joined
+    return ""
+
+
+def _is_delivered(record: dict[str, Any]) -> bool:
+    if "delivered" in record:
+        return bool(record["delivered"])
+    return not record.get("early_stop_reason") and not record.get("run_error")
+
+
 def _aggregate_l2_summary(case_results: list[dict[str, Any]]) -> dict[str, Any]:
     n = len(case_results)
     if n == 0:
         return {}
     first_pass = sum(1 for r in case_results if r["verdict"] == "EX_FIRST_PASS")
     retry_pass = sum(1 for r in case_results if r["verdict"] == "EX_RETRY_PASS")
+    delivered = sum(1 for r in case_results if _is_delivered(r))
+    clean_pass = sum(
+        1
+        for r in case_results
+        if r["verdict"] in ("EX_FIRST_PASS", "EX_RETRY_PASS") and _is_delivered(r)
+    )
+    early_stop = sum(1 for r in case_results if r.get("early_stop_reason"))
     valid_sql = sum(
         1
         for r in case_results
         if r["verdict"] in ("EX_FIRST_PASS", "EX_RETRY_PASS", "WRONG_RESULT")
     )
-    budget_exceeded = sum(
+    # 仅统计“耗尽预算且未产出任何业务 SQL”的极端情况（区别于 early_stop_rate）
+    budget_exceeded_no_sql = sum(
         1 for r in case_results if r["verdict"] == "BUDGET_EXCEEDED_NO_SQL"
     )
     total_tokens = [int(r["tokens_total"]["total"]) for r in case_results]
@@ -163,10 +199,14 @@ def _aggregate_l2_summary(case_results: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "case_count": n,
         "final_ex": round((first_pass + retry_pass) / n, 4),
+        "clean_pass_rate": round(clean_pass / n, 4),
+        "delivered_rate": round(delivered / n, 4),
+        "early_stop_rate": round(early_stop / n, 4),
         "first_pass_ex": round(first_pass / n, 4),
         "retry_pass_rate": round(retry_pass / n, 4),
         "sql_valid_rate": round(valid_sql / n, 4),
-        "budget_exceeded_rate": round(budget_exceeded / n, 4),
+        "budget_exceeded_no_sql_rate": round(budget_exceeded_no_sql / n, 4),
+        "budget_exceeded_rate": round(budget_exceeded_no_sql / n, 4),
         "avg_total_tokens": round(statistics.fmean(total_tokens), 1),
         "avg_input_tokens": round(input_tokens / n, 1),
         "avg_cache_read_tokens": round(cache_read / n, 1),
@@ -314,18 +354,25 @@ async def run_l2_evaluation(
                                 "received_at": str(case["reference_time"])
                             },
                         )
+                        final_text = ""
                         try:
-                            await planner.ainvoke(
+                            invoke_out = await planner.ainvoke(
                                 {"messages": [msg]},
                                 config=build_planner_config(user_id, conv_id),
                             )
+                            final_text = _extract_final_text(invoke_out)
                         except EvalEarlyStop as stop:
                             early_stop_reason = stop.reason
                         except Exception as exc:  # noqa: BLE001
                             run_error = f"{type(exc).__name__}: {exc}"
                         finally:
+                            run_status = (
+                                "early_stop"
+                                if early_stop_reason
+                                else ("error" if run_error else "ok")
+                            )
                             summary = turn_metrics.emit_summary(
-                                status="early_stop" if early_stop_reason else ("error" if run_error else "ok"),
+                                status=run_status,
                                 error=run_error or early_stop_reason,
                             )
                 finally:
@@ -382,10 +429,17 @@ async def run_l2_evaluation(
                     .get("recall_context", {})
                     .get("result_bytes", 0)
                 )
+                delivered = run_status == "ok" and bool(final_text)
+                clean_pass = (
+                    verdict in ("EX_FIRST_PASS", "EX_RETRY_PASS") and delivered
+                )
                 case_results.append(
                     {
                         "case_id": cid,
                         "verdict": verdict,
+                        "status": run_status,
+                        "delivered": delivered,
+                        "clean_pass": clean_pass,
                         "compare_detail": compare_detail,
                         "early_stop_reason": early_stop_reason,
                         "run_error": run_error,

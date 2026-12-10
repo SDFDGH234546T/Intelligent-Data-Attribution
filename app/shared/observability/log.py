@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import sys
 import traceback
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 
 LOG_DIR = Path(__file__).parents[3] / "logs"
 _JSON_LINE_KEY = "_json_line"
+_TRACE_EVENT_KEY = "_trace_event"
+_TRACE_PAYLOAD_KEY = "_trace_payload"
 
 
 def _build_log_payload(record: Record) -> dict[str, Any]:
@@ -105,32 +108,93 @@ def _console_formatter(record: Record) -> str:
     return template + "\n{exception}"
 
 
+def _is_trace_record(record: Record) -> bool:
+    """判断是否为结构化智能体 Trace 事件。"""
+    return bool(record["extra"].get(_TRACE_EVENT_KEY))
+
+
+def _is_app_record(record: Record) -> bool:
+    """过滤掉结构化 Trace 事件，避免混入常规应用日志。"""
+    return not _is_trace_record(record)
+
+
+def _trace_json_formatter(record: Record) -> str:
+    """序列化单行结构化 Trace JSON。"""
+    payload = record["extra"].get(_TRACE_PAYLOAD_KEY) or {}
+    record["extra"][_JSON_LINE_KEY] = json.dumps(
+        payload,
+        ensure_ascii=False,
+        default=str,
+    )
+    return f"{{extra[{_JSON_LINE_KEY}]}}\n"
+
+
+def emit_trace_event(event_type: str, payload: dict[str, Any]) -> None:
+    """发送一条结构化 Trace 事件至 agent_trace_*.jsonl。"""
+    if not cfg.log.trace_enabled:
+        return
+    base: dict[str, Any] = {
+        "ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
+        "event_type": event_type,
+        "trace_id": context.trace_id_ctx.get(),
+        "conversation_id": context.conversation_id_ctx.get(),
+        "user_id": context.user_id_ctx.get(),
+        "eval_run_id": context.eval_run_id_ctx.get(),
+        "case_id": context.case_id_ctx.get(),
+    }
+    merged = {
+        k: v
+        for k, v in {**base, **payload}.items()
+        if v is not None and v != ""
+    }
+    logger.bind(
+        **{_TRACE_EVENT_KEY: True, _TRACE_PAYLOAD_KEY: merged}
+    ).info(event_type)
+
+
 @cache
 def setup_logger() -> None:
     """初始化日志配置。"""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    logger.configure(
-        handlers=[
+    handlers: list[dict[str, Any]] = [
+        {
+            "sink": sys.stdout,
+            "level": cfg.log.level,
+            "format": _console_formatter,
+            "filter": _is_app_record,
+            "colorize": True,
+            "backtrace": False,
+            "diagnose": False,
+            "catch": True,
+            "enqueue": True,
+        },
+        {
+            "sink": str(LOG_DIR / "{time:YYYY-MM-DD}.jsonl"),
+            "level": cfg.log.level,
+            "format": _json_formatter,
+            "filter": _is_app_record,
+            "rotation": cfg.log.rotation,
+            "encoding": "utf-8",
+            "backtrace": False,
+            "diagnose": False,
+            "catch": True,
+            "enqueue": True,
+        },
+    ]
+    if cfg.log.trace_enabled:
+        handlers.append(
             {
-                "sink": sys.stdout,
-                "level": cfg.log.level,
-                "format": _console_formatter,
-                "colorize": True,
-                "backtrace": False,
-                "diagnose": False,
-                "catch": True,
-                "enqueue": True,
-            },
-            {
-                "sink": str(LOG_DIR / "{time:YYYY-MM-DD}.jsonl"),
-                "level": cfg.log.level,
-                "format": _json_formatter,
-                "rotation": cfg.log.rotation,
+                "sink": str(LOG_DIR / "agent_trace_{time:YYYY-MM-DD_HH-mm-ss}.jsonl"),
+                "level": "INFO",
+                "format": _trace_json_formatter,
+                "filter": _is_trace_record,
+                "rotation": cfg.log.trace_rotation,
+                "retention": cfg.log.trace_retention,
                 "encoding": "utf-8",
                 "backtrace": False,
                 "diagnose": False,
                 "catch": True,
                 "enqueue": True,
-            },
-        ],
-    )
+            }
+        )
+    logger.configure(handlers=cast(Any, handlers))

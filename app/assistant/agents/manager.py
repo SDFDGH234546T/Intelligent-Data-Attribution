@@ -22,7 +22,9 @@ from app.assistant.agents.filesystem import (
     agent_skills_mount_path,
     build_agent_filesystem,
 )
+from app.assistant.agents.middleware.budget_guard import BudgetGuardMiddleware
 from app.assistant.agents.middleware.message_context import MessageContextMiddleware
+from app.assistant.agents.middleware.observability import ObservabilityMiddleware
 from app.assistant.agents.middleware.task_activity import TaskActivityMiddleware
 from app.assistant.agents.model_factory import create_configured_model
 from app.assistant.agents.resources import ASSISTANT_RESOURCES_DIR, SYSTEM_PROMPTS
@@ -276,6 +278,7 @@ class AgentManager:
         # Planner 只给 read_file：它负责拆任务和汇总，不该直接写文件。
         # 写文件是 Explorer / Analyst 的活，权限收窄能避免产出没人负责的文件
         filesystem = build_agent_filesystem(backend, tools=["read_file"])
+        budget = app_config.cfg.agent.budget
         return create_deep_agent(
             name="planner",
             system_prompt=SYSTEM_PROMPTS["planner"],
@@ -286,6 +289,10 @@ class AgentManager:
                 filesystem,
                 TaskActivityMiddleware(),
                 MessageContextMiddleware(),
+                BudgetGuardMiddleware(
+                    "planner", max_llm_calls=budget.planner_max_llm_calls
+                ),
+                ObservabilityMiddleware("planner"),
             ],
             backend=filesystem.backend,
             checkpointer=self._checkpointer,
@@ -331,6 +338,7 @@ class AgentManager:
             ),
         )
         reviewer_filesystem = build_agent_filesystem(backend)
+        budget = app_config.cfg.agent.budget
         return [
             CompiledSubAgent(
                 name="explorer",
@@ -344,7 +352,14 @@ class AgentManager:
                         create_execute_sql_tool(self._query),
                         create_shell_tool(backend),
                     ],
-                    middleware=[explorer_filesystem, MessageContextMiddleware()],
+                    middleware=[
+                        explorer_filesystem,
+                        MessageContextMiddleware(),
+                        BudgetGuardMiddleware(
+                            "explorer", max_llm_calls=budget.explorer_max_llm_calls
+                        ),
+                        ObservabilityMiddleware("explorer"),
+                    ],
                     backend=explorer_filesystem.backend,
                     checkpointer=False,
                 ),
@@ -357,7 +372,14 @@ class AgentManager:
                     system_prompt=SYSTEM_PROMPTS["analyst"],
                     model=self._models[self._specialist_model_names["analyst"]],
                     tools=[create_shell_tool(backend)],
-                    middleware=[analyst_filesystem, MessageContextMiddleware()],
+                    middleware=[
+                        analyst_filesystem,
+                        MessageContextMiddleware(),
+                        BudgetGuardMiddleware(
+                            "analyst", max_llm_calls=budget.analyst_max_llm_calls
+                        ),
+                        ObservabilityMiddleware("analyst"),
+                    ],
                     backend=analyst_filesystem.backend,
                     skills=[analyst_skills],
                     checkpointer=False,
@@ -371,7 +393,14 @@ class AgentManager:
                     system_prompt=SYSTEM_PROMPTS["reviewer"],
                     model=self._models[self._specialist_model_names["reviewer"]],
                     tools=[create_shell_tool(backend)],
-                    middleware=[reviewer_filesystem, MessageContextMiddleware()],
+                    middleware=[
+                        reviewer_filesystem,
+                        MessageContextMiddleware(),
+                        BudgetGuardMiddleware(
+                            "reviewer", max_llm_calls=budget.reviewer_max_llm_calls
+                        ),
+                        ObservabilityMiddleware("reviewer"),
+                    ],
                     backend=reviewer_filesystem.backend,
                     checkpointer=False,
                 ),

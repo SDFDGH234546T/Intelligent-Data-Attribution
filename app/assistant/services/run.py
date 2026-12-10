@@ -35,6 +35,7 @@ from app.assistant.agents.context import (
     SubagentStatusActivity,
     build_planner_config,
 )
+from app.assistant.agents.middleware.observability import turn_metrics_scope
 from app.assistant.errors import (
     ConversationBusyError,
     ConversationRunConflictError,
@@ -46,6 +47,7 @@ from app.assistant.messages import (
     update_messages,
 )
 from app.assistant.models import chat as chat_schema
+from app.shared.observability.context import conversation_id_ctx
 
 if TYPE_CHECKING:
     from app.assistant.agents.manager import AgentManager
@@ -351,7 +353,7 @@ class ConversationRunService:
         except asyncio.CancelledError:
             # 外部关闭了run.task
             logger.info(f"智能体执行已停止: conversation_id={conversation_id}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             if not run.ready.done():
                 # 发生异常了 但是没有准备好! 证明是准备阶段出现的问题! 需要给start方法发送信息! 提供错误对象!
                 run.ready.set_result(exc)
@@ -515,98 +517,113 @@ async def run_agent_turn(
         f"resume={user_message is None}, "
         f"parts={len(user_message.parts) if user_message is not None else 0}"
     )
-    planner = await agents.create_planner(user_id, conversation_id)
-    deltas = MessageDeltaParser()
-    # aclosing：正常/异常/取消都会 aclose()，把 LangGraph 内部清理跑完
-    # cast：astream 声明无 aclose，运行时是异步生成器，只为过类型检查
-    async with aclosing(
-        cast(
-            AsyncGenerator[StreamPart[Any, Any]],
-            planner.astream(
-                # input 例：{"messages": [HumanMessage("华北区上月销售额")]}
-                # input=None = 不注入新消息，从待执行检查点继续——LangGraph 靠它区分
-                # 新回合与恢复回合，因此这里必须靠 user_message 是否为 None 分两支
-                input={"messages": input_messages}
-                if input_messages is not None
-                else None,
-                # config 例：{"configurable": {"thread_id":
-                #   "user_12:conversation_<uuid>", ...}}——决定读哪个检查点
-                config=build_planner_config(
-                    turn_context.user_id, turn_context.conversation_id
-                ),
-                stream_mode=["updates", "custom", "messages"],
-                # {
-                #     "type": "updates" | "custom" | "messages", # 正好对应上面stream_mode
-                #     "ns": (), # 子图命名空间，区分是主planner还是哪个子Agent（explorer/analyst）发的
-                #     "data": {} # 真正业务载荷
-                # }
-                version="v2",
-            ),
-        )
-    ) as stream:
-        async for chunk in stream:
-            # chunk 的三种形状（type 决定走哪一支）：
-            #   {"type": "custom",   "data": SubagentStatusActivity(...)}
-            #   {"type": "messages", "data": (AIMessageChunk("SELECT"),
-            #       {"lc_agent_name": "planner", ...})}
-            #   {"type": "updates",  "data": {"model": {"messages": [AIMessage(…)]}}}
-            # ── ① custom → subagent_status：deepagents 中间件发来的现成活动对象
-            if chunk.get("type") == "custom":
-                activity = chunk.get("data")
-                # activity 例：SubagentStatusActivity(delegation_id="d-1",
-                #   agent_type="explorer", status="running")；其余活动类型直接丢弃
-                if isinstance(activity, SubagentStatusActivity):
-                    yield chat_schema.ChatStreamSubagentStatusEvent(
-                        type="subagent_status",
-                        delegation_id=activity.delegation_id,
-                        agent_type=activity.agent_type,
-                        status=activity.status,
-                    )
-                continue
-            # ── ② messages → thinking / message_delta：模型流式增量，前端打字机用
-            if chunk.get("type") == "messages":
-                # != "planner" 的（子 agent 的 token）→ 丢弃。explorer 的思考和 SQL 是后台中间过程，不该出现在用户的对话气泡里；
-                # data = (增量, 元数据)：data[0]=token，data[1]=元数据 dict
-                # 角色名由 deepagents 写进 lc_agent_name，planner 自己的就是 "planner"
-                data = chunk.get("data")
-                # 子 Agent（explorer 等）的思考和 SQL 解释不属于本次回复 → 整条丢弃；
-                # 元数据缺该字段时按 planner 放行
-                if (
-                    isinstance(data, tuple)
-                    and data[1].get("lc_agent_name", "planner") != "planner"
-                ):
-                    continue
-                # parse 返回 (类别, MessageDelta)，例：
-                #   ("thinking", {"message_id": "run-1",
-                #                 "delta": "先看表结构", "reset": True})
-                #   ("text",     {"message_id": "run-2",
-                #                 "delta": "SELECT", "reset": False})
-                # reset=True = 消息首次出现（前端开新气泡）；"text" 归为 message_delta
-                for kind, delta in deltas.parse(chunk.get("data")):
-                    if kind == "thinking":
-                        yield chat_schema.ChatStreamThinkingEvent(
-                            type="thinking", **delta
-                        )
-                    else:
-                        yield chat_schema.ChatStreamMessageDeltaEvent(
-                            type="message_delta", **delta
-                        )
-                continue
-            # ── ③ updates → 完整 message：节点跑完才投影，其余 chunk 类型跳过
-            if chunk.get("type") != "updates":
-                continue
-            # chunk["data"] 例：{"model": {"messages": [AIMessage("查询结果…")]}}
-            #   {"tools": {"messages": [ToolMessage(...)]}}——只认这两个节点
-            responses = await project_messages(
-                update_messages(chunk.get("data")),
-                files,
-                user_id,
-                conversation_id,
-            )
-            for response in responses:
-                yield chat_schema.ChatStreamMessageEvent(
-                    type="message",
-                    message=response,
+    conv_token = conversation_id_ctx.set(str(conversation_id))
+    turn_status = "ok"
+    turn_error: str | None = None
+    with turn_metrics_scope() as turn_metrics:
+        try:
+            planner = await agents.create_planner(user_id, conversation_id)
+            deltas = MessageDeltaParser()
+            # aclosing：正常/异常/取消都会 aclose()，把 LangGraph 内部清理跑完
+            # cast：astream 声明无 aclose，运行时是异步生成器，只为过类型检查
+            async with aclosing(
+                cast(
+                    AsyncGenerator[StreamPart[Any, Any]],
+                    planner.astream(
+                        # input 例：{"messages": [HumanMessage("华北区上月销售额")]}
+                        # input=None = 不注入新消息，从待执行检查点继续——LangGraph 靠它区分
+                        # 新回合与恢复回合，因此这里必须靠 user_message 是否为 None 分两支
+                        input={"messages": input_messages}
+                        if input_messages is not None
+                        else None,
+                        # config 例：{"configurable": {"thread_id":
+                        #   "user_12:conversation_<uuid>", ...}}——决定读哪个检查点
+                        config=build_planner_config(
+                            turn_context.user_id, turn_context.conversation_id
+                        ),
+                        stream_mode=["updates", "custom", "messages"],
+                        # {
+                        #     "type": "updates" | "custom" | "messages", # 正好对应上面stream_mode
+                        #     "ns": (), # 子图命名空间，区分是主planner还是哪个子Agent（explorer/analyst）发的
+                        #     "data": {} # 真正业务载荷
+                        # }
+                        version="v2",
+                    ),
                 )
+            ) as stream:
+                async for chunk in stream:
+                    # chunk 的三种形状（type 决定走哪一支）：
+                    #   {"type": "custom",   "data": SubagentStatusActivity(...)}
+                    #   {"type": "messages", "data": (AIMessageChunk("SELECT"),
+                    #       {"lc_agent_name": "planner", ...})}
+                    #   {"type": "updates",  "data": {"model": {"messages": [AIMessage(…)]}}}
+                    # ── ① custom → subagent_status：deepagents 中间件发来的现成活动对象
+                    if chunk.get("type") == "custom":
+                        activity = chunk.get("data")
+                        # activity 例：SubagentStatusActivity(delegation_id="d-1",
+                        #   agent_type="explorer", status="running")；其余活动类型直接丢弃
+                        if isinstance(activity, SubagentStatusActivity):
+                            yield chat_schema.ChatStreamSubagentStatusEvent(
+                                type="subagent_status",
+                                delegation_id=activity.delegation_id,
+                                agent_type=activity.agent_type,
+                                status=activity.status,
+                            )
+                        continue
+                    # ── ② messages → thinking / message_delta：模型流式增量，前端打字机用
+                    if chunk.get("type") == "messages":
+                        # != "planner" 的（子 agent 的 token）→ 丢弃。explorer 的思考和 SQL 是后台中间过程，不该出现在用户的对话气泡里；
+                        # data = (增量, 元数据)：data[0]=token，data[1]=元数据 dict
+                        # 角色名由 deepagents 写进 lc_agent_name，planner 自己的就是 "planner"
+                        data = chunk.get("data")
+                        # 子 Agent（explorer 等）的思考和 SQL 解释不属于本次回复 → 整条丢弃；
+                        # 元数据缺该字段时按 planner 放行
+                        if (
+                            isinstance(data, tuple)
+                            and data[1].get("lc_agent_name", "planner") != "planner"
+                        ):
+                            continue
+                        # parse 返回 (类别, MessageDelta)，例：
+                        #   ("thinking", {"message_id": "run-1",
+                        #                 "delta": "先看表结构", "reset": True})
+                        #   ("text",     {"message_id": "run-2",
+                        #                 "delta": "SELECT", "reset": False})
+                        # reset=True = 消息首次出现（前端开新气泡）；"text" 归为 message_delta
+                        for kind, delta in deltas.parse(chunk.get("data")):
+                            if kind == "thinking":
+                                yield chat_schema.ChatStreamThinkingEvent(
+                                    type="thinking", **delta
+                                )
+                            else:
+                                yield chat_schema.ChatStreamMessageDeltaEvent(
+                                    type="message_delta", **delta
+                                )
+                        continue
+                    # ── ③ updates → 完整 message：节点跑完才投影，其余 chunk 类型跳过
+                    if chunk.get("type") != "updates":
+                        continue
+                    # chunk["data"] 例：{"model": {"messages": [AIMessage("查询结果…")]}}
+                    #   {"tools": {"messages": [ToolMessage(...)]}}——只认这两个节点
+                    responses = await project_messages(
+                        update_messages(chunk.get("data")),
+                        files,
+                        user_id,
+                        conversation_id,
+                    )
+                    for response in responses:
+                        yield chat_schema.ChatStreamMessageEvent(
+                            type="message",
+                            message=response,
+                        )
+        except asyncio.CancelledError:
+            turn_status = "cancelled"
+            raise
+        except Exception as exc:
+            turn_status = "error"
+            turn_error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            turn_metrics.emit_summary(status=turn_status, error=turn_error)
+            conversation_id_ctx.reset(conv_token)
 
     logger.info(f"智能体回合结束: conversation_id={conversation_id}")

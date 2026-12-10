@@ -11,3 +11,4 @@ wheels/
 logs
 node_modules
 .deepagents/workspaces/
+evals/outputs/

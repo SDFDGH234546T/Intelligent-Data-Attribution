@@ -1,6 +1,6 @@
 # DataAgent Mini 分阶段评测与 Token 优化方案
 
-> 本文档基于对当前仓库代码的实地核查与需求对齐整理，用于在**项目部署前**补齐详细可观测日志，并按阶段建立「基线度量 → 精准归因 → 低侵入优化 → 回归验证」的闭环体系。新服务器从零部署步骤（含 Phase 1 评测数据底座与 Phase 2/3 正式上线）见配套文档 [DEPLOYMENT_PLAN.md](DEPLOYMENT_PLAN.md)。
+> 本文档基于对当前仓库代码的实地核查与需求对齐整理，用于在**项目部署前**补齐详细可观测日志，并按阶段建立「基线度量 → 精准归因 → 低侵入优化 → 回归验证」的闭环体系。远程服务器数据底座部署与本机联调/评测接入步骤见配套文档 [DEPLOYMENT_PLAN.md](DEPLOYMENT_PLAN.md)。
 
 ---
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **阶段切分** | **Phase 1 分层拆解**：L1 独立测 `recall_context`（零 LLM Token），L2 测 `planner → explorer` 到 SQL 产出即止（截断 `analyst`/`reviewer`）；后续 Phase 2 测分析/审查，Phase 3 测全链路 | 召回层可零成本快速迭代；L2 保留 Planner 委派链路才能真实暴露二跳与上下文 Token 损耗 |
 | **SQL 正确性判据** | 经远程服务器直连真实 Doris，以**执行结果集比对（Execution Accuracy, EX）**为核心判据；L2 阶段使用本地目录 Stub 替代 Docker 沙箱 | 同义 SQL 写法多，结果集比对最客观；跳过容器开销可显著提升评测速度与稳定性 |
-| **调用次数上限（L2）** | **严格零重试模式（仅 L2 评测）**：`planner ≤ 1`、`explorer ≤ 2`（1 次 `recall_context` + 1 次业务 `execute_sql` 后直接早停，零纠错机会）；生产环境单独配置防死循环护栏 | 单题极限压缩至最多 3 次 LLM 调用（省掉 2 轮纯文字汇总 Token），强迫系统一次召回+一次写对 SQL，直接暴露召回不足问题 |
+| **调用次数上限（L2）** | **有限重试早停模式（仅 L2 评测）**：`planner ≤ 1`、`explorer ≤ 5`（1 次 `recall_context` + 1 次首次 `execute_sql` + 最多 **3 次** SQL 纠错重试；业务 SQL 成功或 `permission_denied` 立即早停）；生产环境单独配置防死循环护栏 | 兼顾省 Token（成功即早停，省去 2 轮汇报汇总）与 SQL 容错，同时能区分 `First-Pass EX` 与 `Retry EX` |
 | **日志与可观测性** | **内置统一可观测中间件 + 本地结构化 Trace JSONL**（生产与评测共用，兼容现有 LangSmith）；**召回阶段 6 步明细在生产与评测一律全量记录** | 零外部 SaaS 依赖；前期并发不高，全量 6 步明细便于随时回溯任意线上/离线召回 Bad Case，且绝不污染 LLM 上下文 |
 | **评测数据集** | 先构建 **15~20 条精简冒烟集**（聚焦单轮高频问数，同步标注 L1 期望召回与 L2 金标 SQL），跑通闭环后再扩充多轮与越权场景 | 快速产出首份基线并验证优化收益，降低初期标注成本 |
 | **优化边界** | **渐进低侵入优化**：先测基线，优先优化召回剪枝/紧凑序列化、Prompt 控轮次、Cache 命中与分模型策略，暂不改动 `planner → explorer` 主架构 | 最小改动原则，优先消除已定位的高确定性 Token 浪费 |
@@ -52,7 +52,7 @@ flowchart LR
 - **Phase 0（前置基础）**：补齐本地结构化 Trace 日志与流式 Token 统计，确保生产与离线评测输出同一套可分析数据。
 - **Phase 1（当前重点）**：
   - **L1 召回层**：离线批量调用 `SemanticRecallHandler.search()`，零 LLM 费用，快速定位表/列/指标/取值召回率与载荷体积。
-  - **L2 取数层**：在严格零重试预算（`planner ≤ 1`、`explorer ≤ 2`，业务 `execute_sql` 执行后早停）下直连远程 Doris 校验**首次执行准确率（First-Pass EX）**，定位单次召回不足、预算超限与 Token 消耗瓶颈。
+  - **L2 取数层**：在有限重试预算（`planner ≤ 1`、`explorer ≤ 5`，最多 3 次 SQL 纠错重试，业务 SQL 成功后早停）下直连远程 Doris 校验 `Final EX` 与 `First-Pass EX`，定位召回不足、重试率与 Token 消耗瓶颈。
   - **单变量优化迭代**：基于基线数据，按 ROI 从高到低逐项验证优化收益，每轮产出与基线的量化对比报告。
 - **Phase 2（后续扩展）**：接入真实 Docker 沙箱，评测 `analyst`（统计/归因/图表代码成功率、HTML 产物完整性）与 `reviewer`（审查拦截准确率、是否产生无谓返工）。
 - **Phase 3（上线前后）**：扩充 50+ 条全量回归集（覆盖多轮追问、`growth`/`supply_chain` 越权拒答、复杂归因），并把 Phase 0 日志接入线上日常成本与成功率监控。
@@ -68,7 +68,7 @@ flowchart LR
 1. **LLM 与工具调用观测（`ObservabilityMiddleware`）**：挂载于 `planner` 与 3 个 Specialist（构造时传入 `agent_name`），通过 `awrap_model_call` 记录耗时、输入消息角色体积与响应 `usage_metadata`，通过 `awrap_tool_call` 记录 `recall_context`、`execute_sql`、`task`、`shell`、文件工具的入参摘要、出参体积、状态码与耗时。
 2. **召回阶段 6 步全量追踪（`RecallTraceCollector`）**：在 `app/metadata/providers.py`、`app/metadata/services/search.py` 与 `app/assistant/agents/tools/semantic_recall.py` 注入轻量上下文采集器，**生产与评测一律全量记录 6 个内部步骤明细**，通过独立日志事件落盘，**绝不写入返回给 LLM 的 `ToolMessage`**（避免反向增加 Token）。
 3. **回合汇总（`run_agent_turn` / 评测 Runner 收尾）**：借助 `contextvars` 维护回合级累加器（`TurnMetricsCollector`），在回合结束、早停或异常退出时统一落一条 `turn_summary`。
-4. **独立日志通道**：在 `app/shared/observability/log.py` 中新增专用 sink，写入 `logs/agent_trace_{YYYY-MM-DD}.jsonl`（按大小滚动并配置留存天数 `retention`，与主应用日志分离，靠 `trace_id` + `conversation_id` + `eval_run_id` 关联）。
+4. **独立日志通道**：在 `app/shared/observability/log.py` 中新增专用 sink，写入 `logs/agent_trace_{YYYY-MM-DD_HH-mm-ss}.jsonl`（按大小滚动并配置留存天数 `retention`，与主应用日志分离，靠 `trace_id` + `conversation_id` + `eval_run_id` 关联）。
 
 ### 4.2 流式 Token 采集前置核查
 
@@ -233,7 +233,7 @@ flowchart LR
 
 #### ④ `turn_summary`（每回合 1 条）
 
-> 以下为生产完整回合示例；L2 评测严格零重试早停模式下，`total_llm_rounds ≤ 3`（`planner=1`、`explorer≤2`）。
+> 以下为生产完整回合示例；L2 评测有限重试早停模式下，`total_llm_rounds ≤ 6`（`planner=1`、`explorer≤5`），理想一次通过路径为 3 轮。
 
 ```json
 {
@@ -303,11 +303,11 @@ flowchart LR
 
 1. **复用真实组件**：真实 `AgentManager` 模型客户端、真实 `SemanticRecallHandler`（连远程 PG/ES，并自动落盘 `recall_detail` 6 步明细）、真实 `QueryExecutionHandler`（走 `QueryGuardService` + 远程 Doris 角色池）。
 2. **本地 Stub 替代 Docker 沙箱**：实现轻量 `LocalEvalSandboxStub`（满足 `write_artifact` 与 `graph_backend` 接口，把 CSV 写到 `evals/outputs/<run_id>/<case_id>/` 本地临时目录），**无需拉起 Docker 容器**。
-3. **严格零重试预算与早停机制（仅 L2 评测生效）**：
-   - **单角色调用上限**：`planner_max_llm_calls = 1`（只允许 1 次委派 `explorer`），`explorer_max_llm_calls = 2`（理想路径为第 1 轮 `recall_context` + 第 2 轮 `execute_sql`），**整题硬顶 3 次 LLM 调用**；
-   - **业务 SQL 早停**：当 `explorer` 调用 `execute_sql` 且 SQL 为业务查询（排除 `SHOW TABLES` / `information_schema` 探测语句）并执行完成后，无论成功或报错，中间件立刻触发受控早停异常（`EvalEarlyStop`）结束本轮，**直接省去 `explorer` 汇报和 `planner` 汇总 2 轮纯文本 Token**；
-   - **超限拦截**：若 `explorer` 用满 2 次模型调用仍未发出业务 `execute_sql`（例如连续调 2 次 `recall_context` 或 1 次召回 + 1 次 `SHOW TABLES`），立即中止并记为 `BUDGET_EXCEEDED_NO_SQL`，直观暴露“单次召回信息不足”；
-   - **与生产隔离**：生产环境通过 `conf/app_config.yaml` 配置独立防死循环护栏（如 `planner ≤ 6`、`explorer ≤ 10`），不锁死在 2 次；L2 CLI 也预留 `--explorer-max-calls` 参数，默认 `2`，需要对比纠错收益时可临时放宽。
+3. **有限重试预算与成功早停机制（仅 L2 评测生效）**：
+   - **单角色调用上限**：`planner_max_llm_calls = 1`（只允许 1 次委派 `explorer`），`explorer_max_llm_calls = 5`（1 次 `recall_context` + 1 次首次 SQL + 最多 **3 次**纠错重试）；
+   - **业务 SQL 成功早停**：当 `explorer` 调用 `execute_sql` 且 SQL 为业务查询（排除 `SHOW TABLES` / `information_schema` 探测语句）并**执行成功**（或返回不可重试的 `permission_denied`）时，立即触发受控早停异常（`EvalEarlyStop`）结束本轮，**省去 `explorer` 汇报和 `planner` 汇总 2 轮纯文本 Token**；若 SQL 执行报错则不早停，允许模型根据错误信息继续重试（最多 3 次）；
+   - **超限拦截**：若 `explorer` 用满 5 次模型调用仍未发出有效业务 `execute_sql`，立即中止并记为 `BUDGET_EXCEEDED_NO_SQL`；
+   - **与生产隔离**：生产环境通过 `conf/app_config.yaml` 配置独立防死循环护栏（如 `planner ≤ 6`、`explorer ≤ 10`）；L2 CLI 也提供 `--explorer-max-calls` 参数（默认 `5`），可按需调整。
 4. **截断下游与无 Checkpoint 污染**：
    - 评测时使用内存 `MemorySaver`（不污染远程 PG `langgraph` 库）；
    - 拦截对 `analyst` / `reviewer` 的 `task` 委派及 `shell` 工具调用（记录越界尝试计数后直接拦截返回，不烧额外 Token）。
@@ -327,24 +327,28 @@ flowchart LR
    - **行对齐**：
      - 样本标注 `order_sensitive: false`（普通分组聚合）：按规范化后的行元组做 **Multiset（Counter）比对**（忽略行序，保留重复行次数）；
      - 样本标注 `order_sensitive: true`（Top-N / 排名 / 趋势排序）：按行序逐行比对。
-4. **细粒度结果分类（适配严格零重试模式）**：
-   - `EX_FIRST_PASS`：在 `explorer ≤ 2` 预算内首次业务 SQL 即执行成功且结果一致；
+4. **细粒度结果分类（最多 3 次纠错重试）**：
+   - `EX_FIRST_PASS`：首次业务 SQL 即执行成功且结果一致；
+   - `EX_RETRY_PASS`：经 1~3 次报错修正后最终结果一致；
    - `WRONG_RESULT`：SQL 可执行但结果集不一致（进一步标记：行数不符 / 数值偏差 / 缺列多列）；
-   - `EXEC_ERROR`：被 `QueryGuardService` 拒绝或 Doris 报错（零重试下直接判失败并记录报错类别）；
-   - `BUDGET_EXCEEDED_NO_SQL`：`explorer` 用满 2 次调用仍未发出有效业务 SQL（如连调两次召回或停在 `SHOW TABLES`）；
+   - `EXEC_ERROR`：直至耗尽 3 次重试机会仍被 `QueryGuardService` 拒绝或 Doris 报错；
+   - `BUDGET_EXCEEDED_NO_SQL`：`explorer` 用满 5 次调用仍未发出有效业务 SQL；
    - `NO_SQL`：未触发预算上限即提前结束且未生成业务 SQL。
 
 #### L2 核心指标看板
 
 | 维度 | 核心指标 | 说明 |
 | --- | --- | --- |
-| **准确率** | `First-Pass EX`（首次执行准确率） | 严格零重试模式下的核心主指标，衡量“1 次召回 + 1 次写 SQL”直接做对的能力 |
+| **准确率** | `Final EX`（最终执行准确率） | `EX_FIRST_PASS + EX_RETRY_PASS` 占比，主质量指标 |
+| **准确率** | `First-Pass EX`（首次执行准确率） | 衡量“1 次召回 + 1 次写 SQL”直接写对的能力 |
+| **准确率** | `Retry Pass Rate`（重试修复率） | 衡量报错后自我修正的收益与额外 Token 代价 |
 | **准确率** | `SQL Valid Rate`（可执行率） | 通过 `QueryGuard` 且 Doris 无报错的比例 |
-| **准确率** | `Budget Exceeded Rate` | `BUDGET_EXCEEDED_NO_SQL` 占比，直接反映单次召回是否足够支撑一次性写 SQL |
-| **Token 成本** | `Avg Total Tokens / Case` | 拆分 `planner`（1 轮）vs `explorer`（≤2 轮），再拆分 `input / cache_read / output / reasoning` |
+| **准确率** | `Budget Exceeded Rate` | `BUDGET_EXCEEDED_NO_SQL` 占比 |
+| **Token 成本** | `Avg Total Tokens / Case` | 拆分 `planner`（1 轮）vs `explorer`（≤5 轮），再拆分 `input / cache_read / output / reasoning` |
 | **Token 成本** | `Cache Hit Ratio` | `cache_read_tokens / input_tokens` |
 | **Token 成本** | `Est. Cost / 100 Queries (RMB)` | 按当前模型单价折算，便于跨模型方案横向比较 |
-| **执行效率** | `Avg LLM Rounds / Case` | 监控是否稳定在理论路径（3 轮 = 1 Planner + 2 Explorer） |
+| **执行效率** | `Avg LLM Rounds / Case` | 监控是否逼近理想路径（3 轮 = 1 Planner + 2 Explorer），上限 6 轮 |
+| **执行效率** | `Avg SQL Attempts / Case` | 平均每题发起的业务 `execute_sql` 次数（理想为 1.0） |
 | **执行效率** | `Avg Recall Payload Tokens` | 联动 `recall_detail` 定位召回体积占比 |
 | **执行效率** | `Blocked Tool Attempts` | 记录在 L2 预算内试图调用被截断工具（`shell` / `analyst` / `reviewer`）的次数 |
 | **执行效率** | `P50 / P95 Latency (s)` | 端到端响应时间 |
@@ -420,7 +424,7 @@ flowchart LR
 | **Exp-2** | **Prompt 控轮次与防冗余工具调用** | `resources/assistant/explorer/prompt.md`、`resources/assistant/planner/prompt.md` | **L2 直接生效**：① 引导 `explorer` 首次 `recall_context` 一次性打包完整 `terms` 与 `resource_types`，避免碎步二次召回或无谓 `SHOW TABLES` 触发 `BUDGET_EXCEEDED_NO_SQL`；② 精简 `planner` 委派 `description`（清晰传达指标/维度/时间约束且去冗余）；**生产非早停回合收益（Phase 2 回归验证）**：③ 明确“单纯查数”完成后直接交付，禁止 `explorer` 额外调用 `shell`/Python 二次核验与 `planner` 重复 `read_file` | **L2**：`Budget Exceeded Rate`、`First-Pass EX`、`Blocked Tool Attempts`、总 Token；**生产/Phase 2 抽检**：`shell` / `read_file` 调用次 |
 | **Exp-3** | **Prompt Cache 与推理开销调优** | `app/assistant/agents/middleware/message_context.py`、`conf/app_config.yaml` | ① 检查动态时间戳注入方式与 System Prompt 稳定性，最大化 DeepSeek `cache_read_tokens` 占比；② 对比开启/关闭深度思考（或区分普通 Chat 模型 vs 推理模型）在单轮取数场景的 `reasoning_tokens` 与 EX 权衡 | `Cache Hit Ratio`、`reasoning_tokens` 占比、P95 延迟 |
 | **Exp-4** | **按 Specialist 分模型路由** | `conf/app_config.yaml`（已有 `agent.specialists` 机制） | 评估 `planner` 使用更轻量快速模型（只做意图理解与任务委派）、`explorer` 保留强 SQL 模型，构建「准确率 - 成本 - 延迟」帕累托对比表 | 分角色成本、总延迟、`First-Pass EX` |
-| **Exp-5** | **Bad Case 驱动的召回精度调优** | `app/metadata/services/search.py`、`conf/meta_config.yaml` | 根据 L1/L2 漏召回样本，针对性补充高频业务别名、调整 ES 全文/向量字段权重或 `_RRF_K` / `limit_per_type`，顺带修复 `_collect_semantic_matches` 缺少 `return_exceptions=True` 的问题 | L1 Table/Column/Metric Recall、L2 First-Pass EX |
+| **Exp-5** | **Bad Case 驱动的召回精度调优** | `app/metadata/services/search.py`、`conf/meta_config.yaml` | 根据 L1/L2 漏召回样本，针对性补充高频业务别名、调整 ES 全文/向量字段权重或 `_RRF_K` / `limit_per_type`（`_collect_semantic_matches` 缺失 `return_exceptions=True` 已在 Phase 0 修复） | L1 Table/Column/Metric Recall、L2 First-Pass EX |
 
 ---
 
@@ -452,7 +456,7 @@ evals/                                   # [新增] 独立评测套件（仅开�
 ├── harness/
 │   ├── sandbox_stub.py                  # 本地目录 Stub（替代 Docker 沙箱）
 │   ├── l1_runner.py                     # L1 召回离线评测执行器
-│   └── l2_runner.py                     # L2 planner(≤1)→explorer(≤2) 零重试早停评测执行器
+│   └── l2_runner.py                     # L2 planner(≤1)→explorer(≤5) 最多3次重试早停评测执行器
 ├── metrics/
 │   ├── recall_metrics.py                # Table/Column/Metric/Value Recall & 载荷/6 步瓶颈分析
 │   ├── sql_compare.py                   # 远程 Doris 执行与 EX 结果集规范化比对

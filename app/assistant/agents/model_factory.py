@@ -112,6 +112,7 @@ async def create_configured_model(model_name: str) -> AsyncGenerator[BaseChatMod
         "profile": model_cfg.profile.model_dump(),
         "max_retries": 0,  # SDK不重试，重试逻辑交给上层
         "streaming": True,  # 开启流式输出
+        "stream_usage": True,  # 流式输出末帧返回 usage_metadata（input/cache_read/output/reasoning）
     }
 
     # 区分模型实现类：仅deepseek需要补齐reasoning_content字段

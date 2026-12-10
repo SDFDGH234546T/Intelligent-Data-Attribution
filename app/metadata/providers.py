@@ -1,6 +1,8 @@
 # 文件：app/metadata/providers.py
 """元数据应用服务组装。"""
 
+import time
+
 from elasticsearch import AsyncElasticsearch
 
 from app.metadata.repositories.column_index import ColumnESRepo
@@ -9,6 +11,7 @@ from app.metadata.repositories.postgres import MetaPGRepo
 from app.metadata.repositories.source_doris import SourceDorisRepo
 from app.metadata.repositories.value_index import ValueESRepo
 from app.metadata.services.index import MetaIndexService
+from app.metadata.services.recall_trace import get_current_recall_trace
 from app.metadata.services.search import SemanticCatalog, SemanticResourceRecallService
 from app.shared.clients.embedding_client_manager import EmbeddingClient
 from app.shared.clients.postgres_client_manager import PostgresClientManager
@@ -74,11 +77,20 @@ async def build_semantic_resource_recall_service(
     # 目录一次性全读进内存：检索阶段要做白名单校验、补外键和主键，反复回库比一次读完慢得多
     # 关键：session 在 return 之前就退出了，async with 结束即归还连接；
     # 后面的 recall() 只碰 ES 和嵌入服务，不会占着 PG 连接等网络 IO
+    start = time.perf_counter()
     async with postgres.session() as session:
         repo = MetaPGRepo(session)
         tables = await repo.list_table_infos()
         columns = await repo.list_column_infos()
         metrics = await repo.list_metric_infos()
+    latency_ms = (time.perf_counter() - start) * 1000.0
+    if (trace := get_current_recall_trace()) is not None:
+        trace.record_catalog_load(
+            latency_ms=latency_ms,
+            tables=len(tables),
+            columns=len(columns),
+            metrics=len(metrics),
+        )
     return SemanticResourceRecallService(
         embedding_client=embedding_client,
         column_repo=ColumnESRepo(es_client),

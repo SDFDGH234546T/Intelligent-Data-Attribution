@@ -23,6 +23,10 @@ class LogCfg(AppConfigModel):
 
     level: str = Field(min_length=1)
     rotation: str = Field(min_length=1)
+    trace_enabled: bool = True
+    trace_rotation: str = Field(default="20MB", min_length=1)
+    trace_retention: str = Field(default="14 days", min_length=1)
+    trace_log_llm_messages: bool = False
 
 
 # 数据连接与检索配置。
@@ -111,9 +115,19 @@ class SpecialistConfig(AppConfigModel):
     model: str = Field(min_length=1)
 
 
+class AgentBudgetConfig(AppConfigModel):
+    """各角色单回合最大 LLM 调用次数护栏。"""
+
+    planner_max_llm_calls: int = Field(default=6, ge=1)
+    explorer_max_llm_calls: int = Field(default=10, ge=1)
+    analyst_max_llm_calls: int = Field(default=12, ge=1)
+    reviewer_max_llm_calls: int = Field(default=6, ge=1)
+
+
 class AgentConfig(AppConfigModel):
     """多 Agent 运行时配置。"""
 
+    budget: AgentBudgetConfig = Field(default_factory=AgentBudgetConfig)
     specialists: dict[
         Literal["explorer", "analyst", "reviewer"],
         SpecialistConfig,

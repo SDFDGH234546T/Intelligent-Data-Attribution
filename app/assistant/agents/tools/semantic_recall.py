@@ -1,6 +1,7 @@
 # 文件：app/assistant/agents/tools/semantic_recall.py
 """Explorer 语义召回工具定义。"""
 
+import json
 from typing import Any
 
 from langchain.tools import tool
@@ -13,6 +14,7 @@ from app.metadata.models.search import (
     SemanticResourceType,
 )
 from app.metadata.services.recall_handler import SemanticRecallHandler
+from app.metadata.services.recall_trace import recall_trace_scope
 
 
 def create_semantic_recall_tool(recall: SemanticRecallHandler) -> BaseTool:
@@ -33,72 +35,98 @@ def create_semantic_recall_tool(recall: SemanticRecallHandler) -> BaseTool:
         request = SemanticResourceRecallRequest.model_construct(
             terms=terms, resource_types=resource_types, limit_per_type=limit_per_type
         )
-        try:
-            response = await recall.search(request)
-        except Exception as exc:  # noqa: BLE001
-            # 堆栈留给日志，给模型的只有错误字典：它可以换词重试而不是直接失败
-            logger.exception("语义资源召回失败")
-            return {
-                "status": "error",
-                "message": "语义资源召回失败",
-                "details": [
-                    {
-                        "type": type(exc).__name__,
-                        "msg": str(exc).strip() or "异常未提供详情",
-                    }
-                ],
+        with recall_trace_scope(
+            request_summary={
+                "terms": terms,
+                "resource_types": list(resource_types),
+                "limit_per_type": limit_per_type,
             }
-        return _semantic_recall_payload(response)
+        ) as trace:
+            try:
+                response = await recall.search(request)
+            except Exception as exc:  # noqa: BLE001
+                # 堆栈留给日志，给模型的只有错误字典：它可以换词重试而不是直接失败
+                logger.exception("语义资源召回失败")
+                trace.emit()
+                return {
+                    "status": "error",
+                    "message": "语义资源召回失败",
+                    "details": [
+                        {
+                            "type": type(exc).__name__,
+                            "msg": str(exc).strip() or "异常未提供详情",
+                        }
+                    ],
+                }
+            payload = _semantic_recall_payload(response)
+            payload_bytes = len(
+                json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+            )
+            trace.record_payload_projection(
+                tables=len(payload["tables"]),
+                columns=sum(
+                    len(table["columns"]) for table in payload["tables"].values()
+                ),
+                metrics=len(payload["metrics"]),
+                values=len(response.values),
+                payload_bytes=payload_bytes,
+                est_tokens=max(1, payload_bytes // 4),
+            )
+            trace.emit()
+            return payload
 
     return recall_context
+
+
+def _compact_dict(data: dict[str, Any]) -> dict[str, Any]:
+    """剔除空值、空列表与空字典键，减少冗余序列化载荷。"""
+    return {
+        key: value
+        for key, value in data.items()
+        if value is not None and value != [] and value != {}
+    }
 
 
 def _semantic_recall_payload(
     response: SemanticResourceRecallResponse,
 ) -> dict[str, Any]:
-    """投影模型执行 SQL 所需的元数据。
+    """投影模型执行 SQL 所需的紧凑元数据。
 
-    三份平铺结果组装成 表 -> 列 -> 取值 的嵌套结构：
-    模型看嵌套才能理解"这个值属于这一列"，平铺 JSON 它会当成并列关系
+    三份平铺结果组装成 表 -> 列 -> 取值 的嵌套结构，同时剔除空值/空数组并合并外键引用。
     """
-    # 先按 (表名, 列名) 分组取值：组装列时 O(1) 命中，不分组每列都要扫一遍 values
     values_by_column: dict[tuple[str, str], list[str]] = {}
     for item in response.values:
         values_by_column.setdefault((item.t_name, item.c_name), []).append(item.value)
 
-    tables: dict[str, dict[str, Any]] = {
-        item.name: {
-            **item.model_dump(include={"role", "description", "primary_key_columns"}),
-            "columns": {},
-        }
-        for item in response.tables
-    }
+    tables: dict[str, dict[str, Any]] = {}
+    for item in response.tables:
+        table_payload = _compact_dict(
+            item.model_dump(include={"role", "description", "primary_key_columns"})
+        )
+        table_payload["columns"] = {}
+        tables[item.name] = table_payload
+
     for item in response.columns:
         table = tables.get(item.t_name)
-        # 列可能指向没召回到的表：跳过——凭空建表没有描述和主键，比不出现更误导
         if table is None:
             continue
-        column = item.model_dump(
-            include={
-                "type",
-                "description",
-                "alias",
-                "examples",
-                "reference_t_name",
-                "reference_c_name",
-            }
+        column = _compact_dict(
+            item.model_dump(include={"type", "description", "alias", "examples"})
         )
+        if item.reference_t_name and item.reference_c_name:
+            column["ref"] = f"{item.reference_t_name}.{item.reference_c_name}"
         values = values_by_column.get((item.t_name, item.name))
         if values:
             column["values"] = values
         table["columns"][item.name] = column
 
+    metrics = {
+        item.name: _compact_dict(
+            item.model_dump(include={"description", "alias", "relevant_columns"})
+        )
+        for item in response.metrics
+    }
     return {
         "tables": tables,
-        "metrics": {
-            item.name: item.model_dump(
-                include={"description", "alias", "relevant_columns"}
-            )
-            for item in response.metrics
-        },
+        "metrics": metrics,
     }

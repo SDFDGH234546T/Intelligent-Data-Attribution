@@ -18,9 +18,10 @@
 
 
 import asyncio
-from collections.abc import Awaitable, Callable, Collection
+import time
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
 from typing import Literal, TypeVar
 
 from loguru import logger
@@ -48,6 +49,11 @@ from app.metadata.repositories.column_index import ColumnESRepo
 from app.metadata.repositories.metric_index import MetricESRepo
 from app.metadata.repositories.semantic_index import SemanticIndexRepo
 from app.metadata.repositories.value_index import ValueESRepo
+from app.metadata.services.recall_trace import (
+    RecallTraceCollector,
+    format_recall_key,
+    get_current_recall_trace,
+)
 from app.shared.clients.embedding_client_manager import EmbeddingClient
 from app.shared.database.base import MetaBase
 
@@ -60,8 +66,8 @@ _INDEX_SEARCH_LIMIT_MULTIPLIER = 3
 _MAX_RANKED_CONTEXT_COLUMNS = 30
 # 每个字段带 3 个样例值，够模型认字面样子，再多就是浪费提示词
 _COLUMN_EXAMPLE_LIMIT = 3
-# 同时在途的 ES 查询数：检索词 × 通道 × 资源类型，不设上限会把连接池打满
-_DEFAULT_INDEX_QUERY_CONCURRENCY = 8
+# 同时在途的 ES 查询数：检索词 × 通道 × 资源类型，过大会挤爆 SSH 隧道或连接池导致超时
+_DEFAULT_INDEX_QUERY_CONCURRENCY = 3
 
 # 字段/指标两路共用 _collect_semantic_matches：条目类型=ES 命中的元数据 ORM 实体
 CandidateItemT = TypeVar("CandidateItemT", bound=MetaBase)
@@ -108,6 +114,8 @@ class RecallContext:
     failures: list[SemanticRecallFailure] = field(default_factory=list)
     # 运行提示（截断等）：装配和 _build_response 都往里写，直达响应 warnings 字段
     warnings: list[str] = field(default_factory=list)
+    # 可选 6 步召回明细追踪器（由外部上下文注入，绝不改变返回给 LLM 的响应）
+    trace: RecallTraceCollector | None = None
 
     # 【计算索引扩召上限】按 limit_per_type 的 3 倍计算单通道向 ES 请求的候选数，为去重与过滤预留损耗（request.limit_per_type -> 索引层查询条数上限）。
     @property
@@ -200,6 +208,7 @@ class ColumnContextBuilder:
         self,
         catalog: SemanticCatalog,
         warnings: list[str],
+        trace: RecallTraceCollector | None = None,
     ) -> None:
         """【直接解读】初始化语义目录、告警集合和字段上下文缓存。"""
         # 四个状态：只读目录、共享的告警列表、字段上下文（按 (表,字段) 去重）、名额计数
@@ -208,11 +217,14 @@ class ColumnContextBuilder:
         #        info=ColumnInfo(...), inclusion_reasons=["direct_match","metric_dependency"], rank_score=1.0)}
         self._catalog = catalog
         self._warnings = warnings
+        self._trace = trace
         self._contexts: dict[ColumnKey, ColumnContext] = {}
         # 只统计"占名额"的字段（直接命中 + 指标依赖），30 条封顶
         self._ranked_context_count = 0
         # 一旦因名额满而丢弃过字段，就置真，最后写进 warnings 和 truncated
         self._truncated = False
+        self._by_reason_columns: dict[str, list[str]] = defaultdict(list)
+        self._dropped_by_cap: list[str] = []
 
     # 【装配字段与表上下文】按固定优先级装入召回候选、一层外键与主键，生成对外字段/表上下文及截断标记（RankedCandidates -> (字段结果列表, 表上下文列表, truncated)）。
     def build(
@@ -269,6 +281,13 @@ class ColumnContextBuilder:
                 "排序后的字段上下文已截断，最多保留 "
                 f"{_MAX_RANKED_CONTEXT_COLUMNS} 个资源"
             )
+        if self._trace is not None:
+            self._trace.record_context_assembly(
+                by_reason_columns=dict(self._by_reason_columns),
+                total_columns=len(self._contexts),
+                ranked_cap_hit=self._truncated,
+                dropped_by_cap=list(self._dropped_by_cap),
+            )
         return (
             self._build_column_results(),
             self._build_table_contexts(),
@@ -305,15 +324,11 @@ class ColumnContextBuilder:
             )
 
 
-    # 【补充一层外键上下文】为当前参与表的所有外键列及其直接引用目标列免费补入上下文，不递归展开（当前参与表 -> 补齐 foreign_key 与 reference_target 列）。
+    # 【补充一层闭合外键上下文】仅当外键列已被核心召回命中，或目标表同在本轮参与表内时，才补入连接关系（当前参与表 -> 精准外键与目标列）。
     def _add_foreign_key_context(self) -> None:
-        """【直接解读】补充参与表的外键及其直接引用目标，不递归展开。"""
-        # 实现步骤：取参与表 → 按 (表,字段) 排序遍历 → 有 reference 就补两条
-        # 例：dim_user_info_zip.register_channel_code → (dim_channel_info, channel_code)
-        #     补进来两条：源字段标 foreign_key，目标字段标 reference_target，都不占名额
-        # 只补一层：事实表的 date_key → dim_date.date_key
-        # 递归展开会顺着链路把整个星型模型拉进来，上下文直接爆炸
+        """【直接解读】仅补充已命中外键列或闭合参与表之间的外键及其直接引用目标，避免无关维表级联膨胀。"""
         participating_tables = self._participating_tables()
+        core_columns = set(self._contexts)
         for column in sorted(
             (
                 column_info
@@ -326,8 +341,11 @@ class ColumnContextBuilder:
             target_column = column.reference_c_name
             if not target_table or not target_column:
                 continue
+            col_key = (column.t_name, column.name)
+            if col_key not in core_columns and target_table not in participating_tables:
+                continue
             self._add_column(
-                (column.t_name, column.name),
+                col_key,
                 InclusionReason.FOREIGN_KEY,
             )
             self._add_column(
@@ -388,12 +406,15 @@ class ColumnContextBuilder:
         if column_info is None:
             return
         existing = self._contexts.get(key)
+        col_label = f"{key[0]}.{key[1]}"
         if existing is not None:
             # 已经记录过了!
             # 补全原因
             if inclusion_reason not in existing.inclusion_reasons:
                 # 进行原因追加直接返回即可
                 existing.inclusion_reasons.append(inclusion_reason)
+                if col_label not in self._by_reason_columns[inclusion_reason.value]:
+                    self._by_reason_columns[inclusion_reason.value].append(col_label)
             return
 
         # 之前没有在上下文记录过,字段和原因
@@ -401,6 +422,7 @@ class ColumnContextBuilder:
         if (inclusion_reason.counts_toward_limit
                 and self._ranked_context_count >= _MAX_RANKED_CONTEXT_COLUMNS):
             self._truncated = True
+            self._dropped_by_cap.append(col_label)
             return
 
         # 下面是不计数的 / 或者计数但是没有到达最大的额度
@@ -409,6 +431,7 @@ class ColumnContextBuilder:
             inclusion_reasons=[inclusion_reason],
             rank_score=rank_score,
         )
+        self._by_reason_columns[inclusion_reason.value].append(col_label)
 
         # 检查检查是不是计数的 如果是 数量 + 1
         if inclusion_reason.counts_toward_limit:
@@ -448,7 +471,7 @@ class ColumnContextBuilder:
                     examples=column_info.examples[:_COLUMN_EXAMPLE_LIMIT],
                     reference_t_name=column_info.reference_t_name,
                     reference_c_name=column_info.reference_c_name,
-                    inclusion_reasons=context.inclusion_reasons,
+                    inclusion_reasons=[reason.value for reason in context.inclusion_reasons],
                     rank_score=context.rank_score,
                 )
             )
@@ -529,7 +552,11 @@ class SemanticResourceRecallService:
         :return:
         """
         # 1.创建本次请求独立上下文 RecallContext：承载请求参数、全量目录、分数容器、失败、告警信息，全链路共享；
-        context = RecallContext(request=request,catalog=self._catalog)
+        context = RecallContext(
+            request=request,
+            catalog=self._catalog,
+            trace=get_current_recall_trace(),
+        )
         # 2. 执行 _retrieve：并发执行ES全文BM25、向量KNN检索，多路结果通过RRF算法累加融合分数，只写分数字典，不做结果组装；
         await self._retrieve(context)
         # 3. 执行 _build_response：读取RRF分数，排序、归一化、截断，再补全主键、外键上下文，组装指标、字段、取值、表信息，输出最终响应。
@@ -556,11 +583,19 @@ class SemanticResourceRecallService:
 
         if search_columns or search_metrics:
             # 进行数据向量化
+            embed_start = time.perf_counter()
             try:
                 embeddings = await self._embedding_client.aembed_documents(
                     context.request.terms
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
+                if context.trace is not None:
+                    context.trace.record_embedding(
+                        latency_ms=(time.perf_counter() - embed_start) * 1000.0,
+                        status="error",
+                        term_count=len(context.request.terms),
+                        error=f"{type(exc).__name__}: {exc}",
+                    )
                 # 向量服务挂了不影响全文检索：记下两条失败，继续走后面
                 if search_columns:
                     context.record_backend_failure(
@@ -570,6 +605,19 @@ class SemanticResourceRecallService:
                     context.record_backend_failure(
                         "向量生成", exc, resource_type="metric", channel="vector"
                     )
+            else:
+                if context.trace is not None:
+                    context.trace.record_embedding(
+                        latency_ms=(time.perf_counter() - embed_start) * 1000.0,
+                        status="ok",
+                        term_count=len(context.request.terms),
+                    )
+        elif context.trace is not None:
+            context.trace.record_embedding(
+                latency_ms=0.0,
+                status="skipped",
+                term_count=len(context.request.terms),
+            )
         # 进行列索引信息检索
         if search_columns:
             await self._collect_column_matches(context,embeddings)
@@ -665,14 +713,15 @@ class SemanticResourceRecallService:
             else:
                 continue
 
-            # 批量执行当前方式的所有查询
-            results = await asyncio.gather(
-                *(self._run_index_query(operation) for operation in  operations)
+            # 批量执行当前方式的所有查询（return_exceptions=True 保障单路异常可降级 partial）
+            timed_results = await asyncio.gather(
+                *(self._run_timed_index_query(operation) for operation in operations),
+                return_exceptions=True,
             )
 
             self._merge_hits(
                 context,
-                results,
+                timed_results,
                 resource_type=resource_type,
                 catalog_keys=catalog_keys,
                 scores=scores,
@@ -697,21 +746,26 @@ class SemanticResourceRecallService:
         # 例：term="商品类目"，第 1 名 (dim_category_info_zip, category_name, "手机")
         #     → value_scores[(...,"手机")] += 1/61 = 0.016393
         catalog_columns = frozenset(context.catalog.columns)
-        results =  await asyncio.gather(
-            * (
-                self._run_index_query(
+        timed_results = await asyncio.gather(
+            *(
+                self._run_timed_index_query(
                     self._value_repo.search_hits(
                         term, catalog_columns=catalog_columns, limit=context.search_limit
                     )
                 )
                 for term in context.request.terms
-            ) ,
-            return_exceptions = True,
+            ),
+            return_exceptions=True,
         )
 
-        for term , result in zip(context.request.terms, results,strict= True):
+        for term, item in zip(context.request.terms, timed_results, strict=True):
+            if isinstance(item, BaseException):
+                result: list[SearchHit] | BaseException = item
+                latency_ms = 0.0
+            else:
+                result, latency_ms = item
             # 判断是不是异常
-            if isinstance(result,BaseException):
+            if isinstance(result, BaseException):
                 context.record_backend_failure(
                     "字段取值全文",
                     result,
@@ -719,19 +773,52 @@ class SemanticResourceRecallService:
                     channel="fulltext",
                     term=term,
                 )
+                if context.trace is not None:
+                    context.trace.record_es_channel(
+                        resource_type="value",
+                        channel="fulltext",
+                        term=term,
+                        latency_ms=latency_ms,
+                        raw_hit_count=0,
+                        filtered_not_in_catalog=0,
+                        deduped_in_term=0,
+                        hits=[],
+                        error=f"{type(result).__name__}: {result}",
+                    )
                 continue
 
-            for rank , hit in enumerate(result, start=1):
+            filtered_count = 0
+            trace_hits: list[dict[str, object]] = []
+            for rank, hit in enumerate(result, start=1):
                 column_key = (hit.item.t_name, hit.item.c_name)
                 column_info = context.catalog.columns.get(column_key)
                 # 只认目录里标了 index_values 的字段：没标说明这个字段的取值不该被检索
                 if column_info is None or not column_info.index_values:
+                    filtered_count += 1
                     continue
-                key = (hit.item.t_name,hit.item.c_name,hit.item.value)
+                key = (hit.item.t_name, hit.item.c_name, hit.item.value)
+                trace_hits.append(
+                    {"key": format_recall_key(key), "score": round(hit.score, 6)}
+                )
                 self._add_candidate_score(
                     context.value_scores,
                     key,
-                    rank
+                    rank,
+                )
+                if context.trace is not None:
+                    context.trace.add_rrf_source(
+                        "value", key, term=term, channel="fulltext", rank=rank
+                    )
+            if context.trace is not None:
+                context.trace.record_es_channel(
+                    resource_type="value",
+                    channel="fulltext",
+                    term=term,
+                    latency_ms=latency_ms,
+                    raw_hit_count=len(result),
+                    filtered_not_in_catalog=filtered_count,
+                    deduped_in_term=0,
+                    hits=trace_hits,
                 )
 
     # 【限流执行单次索引查询】通过实例级异步信号量控制并发在途 ES 请求数，防止连接池打满（协程 operation -> 该索引查询结果）。
@@ -746,11 +833,27 @@ class SemanticResourceRecallService:
         async with self._index_query_semaphore:
             return await operation
 
+    async def _run_timed_index_query(
+        self,
+        operation: Awaitable[IndexResultT],
+    ) -> tuple[IndexResultT | BaseException, float]:
+        """限流执行单次索引查询并返回 (结果或异常, 耗时毫秒)。"""
+        start = time.perf_counter()
+        try:
+            result = await self._run_index_query(operation)
+        except Exception as exc:  # noqa: BLE001
+            return exc, (time.perf_counter() - start) * 1000.0
+        return result, (time.perf_counter() - start) * 1000.0
+
     # 【合并单通道检索命中】记录失败词项并按目录白名单与词内去重规则，将每个资源按最好排名累加 RRF 分（context/results/白名单等 -> 更新 scores 或 failures）。
     def _merge_hits(
         self,
         context: RecallContext,
-        results: list[list[SearchHit[CandidateItemT]] | BaseException],
+        results: Sequence[
+            list[SearchHit[CandidateItemT]]
+            | tuple[list[SearchHit[CandidateItemT]] | BaseException, float]
+            | BaseException
+        ],
         *,
         resource_type: Literal["column", "metric"],
         catalog_keys: Collection[CandidateKeyT],
@@ -769,23 +872,64 @@ class SemanticResourceRecallService:
         # 4. 每个 key 只按它在本词里的最好排名加一次分（调 _add_candidate_score）
         # 例：category_name 有 4 条文档全中，rank 1/3/5/7
         #     → seen_keys 挡住后 3 条，只按 rank=1 加 1/61 = 0.016393
-        for term , result in zip( context.request.terms , results ,  strict= True):
+        for term, item in zip(context.request.terms, results, strict=True):
+            if isinstance(item, tuple):
+                result, latency_ms = item
+            else:
+                result, latency_ms = item, 0.0
             if isinstance(result, BaseException):
                 context.record_backend_failure(
                     backend_name,
                     result,
                     resource_type=resource_type,
                     channel=match_type,
-                    term = term
+                    term=term,
                 )
+                if context.trace is not None:
+                    context.trace.record_es_channel(
+                        resource_type=resource_type,
+                        channel=match_type,
+                        term=term,
+                        latency_ms=latency_ms,
+                        raw_hit_count=0,
+                        filtered_not_in_catalog=0,
+                        deduped_in_term=0,
+                        hits=[],
+                        error=f"{type(result).__name__}: {result}",
+                    )
                 continue
             seen_keys: set[CandidateKeyT] = set()
+            filtered_count = 0
+            deduped_count = 0
+            trace_hits: list[dict[str, object]] = []
             for rank, hit in enumerate(result, start=1):
                 key = key_of(hit.item)
-                if key not in catalog_keys or key in seen_keys:
+                if key not in catalog_keys:
+                    filtered_count += 1
+                    continue
+                if key in seen_keys:
+                    deduped_count += 1
                     continue
                 seen_keys.add(key)
+                trace_hits.append(
+                    {"key": format_recall_key(key), "score": round(hit.score, 6)}
+                )
                 self._add_candidate_score(scores, key, rank)
+                if context.trace is not None:
+                    context.trace.add_rrf_source(
+                        resource_type, key, term=term, channel=match_type, rank=rank
+                    )
+            if context.trace is not None:
+                context.trace.record_es_channel(
+                    resource_type=resource_type,
+                    channel=match_type,
+                    term=term,
+                    latency_ms=latency_ms,
+                    raw_hit_count=len(result),
+                    filtered_not_in_catalog=filtered_count,
+                    deduped_in_term=deduped_count,
+                    hits=trace_hits,
+                )
 
 
     # 【累加 RRF 倒数排名分】按公式 1/(60+rank) 将单次命中排名贡献累加到候选总分（scores 字典/key/rank -> 原地累加候选得分）。
@@ -819,7 +963,9 @@ class SemanticResourceRecallService:
         metric_results = self._build_metric_results(ranked.metrics, context)
         value_results = self._build_value_results(ranked.values)
 
-        builder = ColumnContextBuilder(context.catalog, context.warnings)
+        builder = ColumnContextBuilder(
+            context.catalog, context.warnings, trace=context.trace
+        )
         column_results, table_contexts, context_truncated = builder.build(ranked)
 
         # 三、拼响应：到这里所有变量都是现成的名字，构造里不再出现函数调用
@@ -847,14 +993,20 @@ class SemanticResourceRecallService:
         columns, columns_truncated = self._rank_candidates(
             context.column_scores,
             context.request.limit_per_type,
+            trace=context.trace,
+            resource_type="column",
         )
         metrics, metrics_truncated = self._rank_candidates(
             context.metric_scores,
             context.request.limit_per_type,
+            trace=context.trace,
+            resource_type="metric",
         )
         values, values_truncated = self._rank_candidates(
             context.value_scores,
             context.request.limit_per_type,
+            trace=context.trace,
+            resource_type="value",
         )
         return RankedCandidates(
             columns=columns,
@@ -868,6 +1020,9 @@ class SemanticResourceRecallService:
     def _rank_candidates(
         scores: dict[CandidateKeyT, float],
         limit: int,
+        *,
+        trace: RecallTraceCollector | None = None,
+        resource_type: Literal["column", "metric", "value"] | None = None,
     ) -> tuple[
         list[tuple[CandidateKeyT, float]],
         bool,
@@ -885,7 +1040,15 @@ class SemanticResourceRecallService:
             key = lambda  item : (-item[1],str(item[0]))
         )
         if not ordered:
-            return [],False
+            if trace is not None and resource_type is not None:
+                trace.record_rrf_ranking(
+                    resource_type,
+                    ordered=[],
+                    ranked=[],
+                    truncated=False,
+                    limit=limit,
+                )
+            return [], False
 
         max_score = ordered[0][1]
         # 归一化分数
@@ -898,7 +1061,16 @@ class SemanticResourceRecallService:
             )
             for key, score in ordered[:limit]
         ]
-        return ranked, len(ordered) > limit
+        truncated = len(ordered) > limit
+        if trace is not None and resource_type is not None:
+            trace.record_rrf_ranking(
+                resource_type,
+                ordered=ordered,
+                ranked=ranked,
+                truncated=truncated,
+                limit=limit,
+            )
+        return ranked, truncated
 
 
     # 【构建指标响应列表】根据排名后的指标名从内存目录查出完整指标信息并组装响应模型（ranked_metrics 与 context -> SemanticMetricRecallResult 列表）。

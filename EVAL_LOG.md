@@ -17,12 +17,51 @@
 | `exp2_prompt_prune` (`--limit 3`) | `578740a+` | Prompt 控轮次与防冗余探查/拼串（`explorer` & `planner`） | 同上 | **33.3% / 0.0%**<br>(`smoke_003` 首过) | +1 / -0 | 75.0k / 113.2s | 保留 |
 | `exp2_es_conc3` (`--limit 3`) | `578740a+` | ES 查询并发上限 `8 → 3`（解决 SSH 隧道并发超时） | 同上 | **66.7% / 0.0%**<br>(`smoke_002, 003` 均过) | +2 / -0 | 69.0k / 131.9s | 保留 |
 | `exp1b_payload_trim` (`--limit 3`) | `578740a+` | 精简 `semantic_recall` 载荷（去空键+合并 `ref`） | 同上 | 33.3% / **33.3%**<br>(ValidSQL **100%**) | +1 / -1 | **60.9k** / 114.2s | 保留 |
-| `exp1b_full18` (**全量 18 题**) | `578740a+` | 同上，首次完整跑通全量 18 题摸底 | 同上 | **0.0% / 0.0%**<br>(ValidSQL **66.7%**) | - | **66.8k** / 246.0s | **全量基线摸底** |
+| `exp1b_full18` (**全量 18 题**) | `578740a+` | 同上，首次完整跑通全量 18 题摸底 | 同上 | **0.0% / 0.0%**<br>(ValidSQL **66.7%**) | - | **66.8k** / 246.0s | **旧环境基线（v1.0, 18题）** |
+| **--- 分割线：以下修复评测环境（移除 `shell`/ES 并发8/`sandbox_stub` 路径） ---** | | | | | | | |
 | `exp2b_eng_fix` (**9 题未出 SQL 子集**) | `578740a+` | ES 并发 `3→8` + L2 移除 `shell` + 修复 `sandbox_stub` 路径（**未改 Prompt**） | 同上 | 0.0% / 0.0%<br>(ValidSQL **88.9%**, BudgetExceeded **0%**) | - | **62.6k** / 74.1s | **保留（工程修复达标）** |
+| **--- 分割线：题库变更 `v1.0 (18题) → v1.1 (17题)`（修正 `smoke_004` 题面、移除 `smoke_010`） ---** | | | | | | | |
+| `v1_baseline_clean` (**新全量基线 17 题**) | `578740a+` | 新环境 + 题库 `v1.1`（17题），**未改 Prompt** | 同上 | **5.9% / 5.9%**<br>(ValidSQL **100.0%**, Subset **35.3%**, AnySub **52.9%**) | - | **68.7k** / 74.4s | **新环境干净全量基线** |
 
 ---
 
 ## 2. 分轮实验记录（倒序追加，最新在最上）
+
+### [v1_baseline_clean] 新环境 + 题库 v1.1（17 题）干净全量基线 — 结论：新全量基准建立
+- **变更边界 & 产物**：
+  - 未改 Prompt，基于已修复的评测环境（ES 并发 `8` + 移除 `shell` + `sandbox_stub` 路径对齐）与题库 `v1.1`（17 题）运行全量基线；
+  - 全量产物：`evals/outputs/l2_v1_baseline_clean_20261210_031514.json`（含 `--resume` 补跑 `smoke_003`，17 题全完、`0` 运行错误）。
+- **核心实测汇总（对比旧环境 `exp1b_full18`）**：
+  - `Strict EX`：**`5.9%`（1/17，`smoke_006` `EX_FIRST_PASS`）** | `Subset-col EX`：**`35.3%`（6/17）** | `Any-SQL Subset EX`：**`52.9%`（9/17）**；
+  - `ValidSQL`：**`66.7% → 100.0%`（17/17）** | `BudgetExceeded`：**`33.3% → 0.0%`（0/17）**；
+  - `AvgTotalTokens`：`68,735.4`（`cache=79.1%`） | `AvgRounds`：`6.41` | `P95`：**`246.0s → 74.44s`（-69.7%）**；
+  - 工程质量：`read_file` 22 次 **0 报错 / 0 `evals/` 前缀**；`recall_context` 23 次 **ES 0 超时**（仅 `smoke_018` 1 次 Embedding `ConnectError` 致 `partial=1/23`）。
+- **失败分布（全部清晰可控）**：
+  1. `smoke_003`（1 题）：补跑后顺利产出 SQL（53,379 tok, 36.9s），但末尾补查 `cart_event_type` 分布（4 行）覆盖了 31 天主查询；
+  2. `smoke_001, 002, 005, 011, 016`（5 题 `SubsetCol=True`）：数值完全正确，仅因多选 1~8 个辅助列；
+  3. `smoke_004, 009, 015`（3 题 `AnySubset=True`）：中间 SQL 已算出正确结果，被后续汇总/核验 SQL 覆盖；
+  4. `smoke_007, 008, 017, 018`（4 题行数均正好 `+1`）：`ROLLUP` / `GROUPING SETS` / `UNION ALL` 多出合计行；
+  5. `smoke_012, 013, 014`（3 题）：率类 `* 100` / 只列中间拆解列未算最终率或 `aov` / 多口径并列。
+- **下一步（Exp-2b Prompt 收紧）**：修改 `resources/assistant/explorer/prompt.md`，一次性针对上述 2~5 类问题加入硬约束，先 `--limit 3` 冒烟，再跑全量 17 题对比 `v1_baseline_clean`。
+
+---
+
+### [dataset_audit & smoke004_fix] 6 题深度归因、题库 v1.1 清理与 17 题全量审计 — 结论：准备就绪，进入 Prompt 收紧
+- **6 题（`exp2b_eng_fix`）逐题归因与新发现**：
+  - `smoke_004`、`smoke_009`、`smoke_010`、`smoke_012`、`smoke_014` 核心分子/分母与数值均已算对，`smoke_013` 仍耗在两轮前置质量/枚举探查。
+  - 除格式（多选列、`GROUPING SETS`/`UNION ALL` 总计行、缺 `LIMIT`、后续 SQL 覆盖）外，额外定位 2 个仅改格式无法解决的问题：
+    1. **率类指标单位冲突**：金标统一输出小数（`* 1.0 / ...`，如 `0.18681`），模型习惯 `* 100` 输出百分数（`18.68`），影响 `smoke_008, 013, 014`；
+    2. **2 处字段语义映射歧义**：`smoke_004` 题面“仓库编码”vs 单表金标 `warehouse_id`；`smoke_010` 题面“自营/非自营”vs `is_self_operated` (`0/1`) / `shop_type` (`'自营店'/'第三方店铺'`) 双列等价。
+- **题库清理（`v1.0 (18题) → v1.1 (17题)`）与校验**：
+  - 修改 [evals/datasets/phase1_smoke.jsonl](evals/datasets/phase1_smoke.jsonl)：`smoke_004` 题面修正为“各**仓库ID**”，移除双列等价歧义题 `smoke_010`；
+  - `validate_dataset --meta-only`（17 条 0 errors）；
+  - 全量审计其余 16 题字段映射（编码/名称/类型/ID/TopN）与率类小数格式（`smoke_008, 013, 014` 均为 `* 1.0 / ...`），**未发现其他题面问题**。
+- **`smoke_004` 单题重跑验证**：
+  - 产物：`evals/outputs/l2_exp2b_smoke004_fix_20261210_030421.json`（`39.9s`，`39,127 tokens`，`cache=83.1%`，`ValidSQL=100%`）；
+  - 结果：前 2 列 `warehouse_id, SUM(available_qty)` 已与金标 **100% 一致**，仅因未改 Prompt 多带 5 个辅助列导致 `gold=2, pred=7`。
+- **下一轮（Exp-2b Prompt 收紧）**：修改 [resources/assistant/explorer/prompt.md](resources/assistant/explorer/prompt.md) 加入：只选目标列、禁总计行/多口径、率类默认小数、直接计算最终指标、严格 `LIMIT`、禁前置探查、主 SQL 成功即止，先跑 `--limit 3` 冒烟。
+
+---
 
 ### [exp2b_eng_fix] 纯工程修复对照（9 题子集，不改 Prompt） — 结论：保留（工程修复达标）
 - **变更边界 & 产物**：

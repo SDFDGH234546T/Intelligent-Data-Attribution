@@ -24,11 +24,49 @@
 | **--- 分割线：题库变更 `v1.0 (18题) → v1.1 (17题)`（修正 `smoke_004` 题面、移除 `smoke_010`） ---** | | | | | | | |
 | `v1_baseline_clean` (**新全量基线 17 题**) | `578740a+` | 新环境 + 题库 `v1.1`（17题），**未改 Prompt** | 同上 | **5.9% / 5.9% / 76.5% (13/17)**<br>(Delivered **23.5%**, ValidSQL **100%**) | - | **68.7k** / 74.4s | **新环境干净全量基线** |
 | `exp2b_prompt_full17` (**全量 17 题**) | `578740a+` | `explorer/prompt.md` `# SQL 输出纪律` 收紧（目标列/小数率/禁合计行/止步） | 同上 | **58.8% / 35.3% / 52.9% (9/17)**<br>(Delivered **47.1%**, Subset **70.6%**) | **+9 / -0** | **61.5k** / 59.0s | **保留（重大突破）** |
-| `exp2c_full17` (**全量 17 题**) | `578740a+` | `planner` 原样精简委派 + `explorer` 成功下一轮直出文字不读写文件 | 同上 | **76.5% / 76.5% / 0.0% (0/17)**<br>(Delivered **100%**, Subset **94.1%**) | **+3 / -0** | **40.1k** / 42.9s | **保留（新 SOTA）** |
+| `exp2c_full17` (**全量 17 题**) | `578740a+` | `planner` 原样精简委派 + `explorer` 成功下一轮直出文字不读写文件 | 同上 | **76.5% / 76.5% / 0.0% (0/17)**<br>(Delivered **100%**, Subset **94.1%**) | **+3 / -0** | **40.1k** / 42.9s | **保留（SOTA）** |
+| `exp2d_full17` (**全量 17 题**) | `578740a+` | `planner` 禁要基础量/分子分母/保存/排序 + 有摘要禁 `read_file` 校验 | 同上 | **82.3% / 82.3% / 0.0% (0/17)**<br>(Delivered **100%**, Subset **94.1%**) | **+2 / -1**<br>(`012,014`过 / `009`波动) | **37.8k** / 53.2s | **保留（新 SOTA）** |
+| **--- 分割线：以下为泛化验证集 `evals/datasets/phase1_holdout.jsonl`（10 题，未调参直接验证） ---** | | | | | | | |
+| `exp2c_holdout10` (**Holdout 10 题**) | `578740a+` | 使用 `exp2c` 当前配置直接泛化验证 10 题新测试集 | - | **80.0% / 80.0% / 10.0% (1/10)**<br>(Delivered **90.0%**, Subset **100%**) | - | **43.0k** / 79.1s | **泛化通过（2 题仅多分子/分母列）** |
 
 ---
 
 ## 2. 分轮实验记录（倒序追加，最新在最上）
+
+### [exp2d_full17] `planner` 委派禁基础量/分子分母/排序 + 收尾禁 `read_file`（全量 17 题） — 结论：保留（新 SOTA）
+- **变更边界 & 产物**：
+  - [resources/assistant/planner/prompt.md](resources/assistant/planner/prompt.md#L5)：委派明确禁止要求基础量、分子、分母、订单总数等未问输出列，禁止要求保存文件或未要求的排序；
+  - [resources/assistant/planner/prompt.md](resources/assistant/planner/prompt.md#L22)：`explorer` 返回已含摘要/数值/路径时直接汇总交付，禁止再 `read_file` 校验；
+  - `explorer/prompt.md` 与预算（`planner <= 3`）保持未动；
+  - 全量产物：`evals/outputs/l2_exp2d_full17_20261210_072955.json`（含 `--resume` 补跑 3 题 API 瞬断 `smoke_015, 016, 018` 后 17 题全完、0 运行错误）。
+- **核心实测对比（vs `exp2c_full17`）**：
+  - `Strict EX`：**`76.5% (13/17) → 82.3% (14/17)`（+5.8pp，全 `EX_FIRST_PASS`）**，修好 `smoke_012` 与 `smoke_014`；
+  - `CleanPass`：**`76.5% → 82.3% (14/17)`** | `Delivered`：**`100.0% (17/17)`** | `EarlyStop`：**`0.0% (0/17)`**；
+  - `Subset-col EX`：**`94.1% (16/17)`** | `ValidSQL`：**`100.0%`** | `NoSQLBudget`：**`0.0%`** | `AvgRounds`：**`6.18 → 5.47`（-11.5%）**；
+  - `AvgTotalTokens`：**`40,133.7 → 37,779.2`（-5.9%）**，`CacheHit = 70.1%` | `P50 = 39.70s`, `P95 = 53.17s`。
+- **剩余 3 题明细**：
+  - `smoke_009`（`Subset=False`）：`dim_category_info_zip` 选了 `root_category_name`（一级类目）而非金标 `category_name`（末级类目）；
+  - `smoke_011`（`Subset=True`）：`explorer` 仍自发附带 `rank_no`（`gold=2, pred=3`）；
+  - `smoke_013`（`Subset=True`）：`explorer` 仍自发附带分母列 `order_user_cnt`（`gold=2, pred=3`）。
+- **观察结论**：`planner` 侧约束已基本打透（平均轮次降至 5.47，Token 降至 37.8k），剩余 `smoke_011`（`rank_no`）与 `smoke_013`（分母列）属于 `explorer` 自身输出习惯，若要冲 94%+ EX 需在 `explorer/prompt.md` 补上禁止 `rank_no` 与禁止率类附带分子/分母列（同时验证是否也解决 Holdout 的 `hold_005, 006`）。
+
+---
+
+### [exp2c_holdout10] Holdout 10 题泛化验证 — 结论：泛化表现稳健（Strict EX 80.0%，Subset EX 100.0%）
+- **测试集 & 产物**：
+  - 数据集：`evals/datasets/phase1_holdout.jsonl`（10 题，元数据引用校验 0 errors，无代码/Prompt 修改，直接验证当前 `exp2c` 配置）；
+  - 全量产物：`evals/outputs/l2_exp2c_holdout10_20261210_070102.json`（耗时 8m40s，10 题全完、0 运行错误）。
+- **核心实测汇总**：
+  - `Strict EX`：**`80.0% (8/10)`**（`hold_001~004, 007~010` 全部 `EX_FIRST_PASS`）；
+  - `CleanPass`：**`80.0% (8/10)`** | `Delivered`：**`90.0% (9/10)`** | `EarlyStop`：**`10.0% (1/10)`**（仅 `hold_005` 触发 1 次 `blocked_tool_attempts`）；
+  - `Subset-col EX`：**`100.0% (10/10)`** | `ValidSQL`：**`100.0%`** | `NoSQLBudget`：**`0.0%`** | `AvgSQLAttempts`：**`1.0`**；
+  - `AvgTotalTokens`：**`42,981.4`**（`CacheHit = 70.1%`, `AvgRecallTokens = 7,887.3`）| `AvgRounds`：**`6.0`** | `P50 = 39.51s`, `P95 = 79.12s`。
+- **仅余 2 题未过 Strict EX（数值与口径均 100% 正确，均只因“多输出了分子/分母中间列”）**：
+  - `hold_005`（`early_stop`, `gold=2, pred=6`）：目标列 `positive_rate=0.77125, negative_rate=0.09221` 与金标完全一致，额外输出了 `initial_comment_cnt, rated_comment_cnt, positive_cnt, negative_cnt`；
+  - `hold_006`（`ok`, `gold=2, pred=4`）：目标列 `channel_group, first_order_ratio`（`0.53358 / 0.54344 / 0.50691`）与金标完全一致，额外输出了 `first_order_cnt, total_order_cnt`。
+- **结论**：与 `phase1_smoke` 剩余失败模式高度同构（均集中在“率类指标多附带分子/分母列”），无新泛化盲区；下一步只需针对性补强 `explorer/prompt.md`“计算率类/占比指标时严禁同时输出分子、分母或辅助计数列”及“禁止 `rank_no` 序号列”即可冲击 **90%~100%**。
+
+---
 
 ### [exp2c_full17] `planner` 原样委派 + `explorer` 直出文字交付（全量 17 题） — 结论：保留（新 SOTA）
 - **变更边界 & 产物**：

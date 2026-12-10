@@ -66,8 +66,8 @@ _INDEX_SEARCH_LIMIT_MULTIPLIER = 3
 _MAX_RANKED_CONTEXT_COLUMNS = 30
 # 每个字段带 3 个样例值，够模型认字面样子，再多就是浪费提示词
 _COLUMN_EXAMPLE_LIMIT = 3
-# 同时在途的 ES 查询数：检索词 × 通道 × 资源类型，过大会挤爆 SSH 隧道或连接池导致超时
-_DEFAULT_INDEX_QUERY_CONCURRENCY = 3
+# 同时在途的 ES 查询数：检索词 × 通道 × 资源类型，过大会挤爆连接池导致超时
+_DEFAULT_INDEX_QUERY_CONCURRENCY = 8
 
 # 字段/指标两路共用 _collect_semantic_matches：条目类型=ES 命中的元数据 ORM 实体
 CandidateItemT = TypeVar("CandidateItemT", bound=MetaBase)

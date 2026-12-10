@@ -39,7 +39,6 @@ from app.assistant.agents.model_factory import create_configured_model
 from app.assistant.agents.resources import SYSTEM_PROMPTS
 from app.assistant.agents.tools.execute_sql import create_execute_sql_tool
 from app.assistant.agents.tools.semantic_recall import create_semantic_recall_tool
-from app.assistant.agents.tools.shell import create_shell_tool
 from app.metadata.services.recall_handler import SemanticRecallHandler
 from app.query.services.execution_handler import QueryExecutionHandler
 from app.shared.clients.doris_client_manager import (
@@ -99,7 +98,6 @@ def _build_l2_planner(
             tools=[
                 create_semantic_recall_tool(recall_handler),
                 create_execute_sql_tool(query_handler),
-                create_shell_tool(backend),
             ],
             middleware=[
                 explorer_fs,
@@ -122,7 +120,7 @@ def _build_l2_planner(
         name="planner",
         system_prompt=SYSTEM_PROMPTS["planner"],
         model=planner_model,
-        tools=[create_shell_tool(backend)],
+        tools=[],
         subagents=[explorer],
         middleware=[
             planner_fs,

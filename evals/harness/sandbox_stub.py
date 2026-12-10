@@ -28,7 +28,7 @@ class LocalEvalBackend(FilesystemBackend):
     def __init__(self, root_dir: Path) -> None:
         root_dir.mkdir(parents=True, exist_ok=True)
         super().__init__(root_dir=root_dir, virtual_mode=True)
-        self.workspace_dir = str(root_dir)
+        self.workspace_dir = "/"
 
     async def run_shell(self, command: str) -> StubShellResult:
         """L2 评测阶段不执行真实容器命令。"""
@@ -68,4 +68,4 @@ class LocalEvalSandboxStub:
         target = target_dir / name
         with target.open("wb") as out:
             shutil.copyfileobj(file_obj, out)
-        return str(target)
+        return f"/{name}"

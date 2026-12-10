@@ -115,10 +115,16 @@ def compare_result_sets(
             detail=f"列数一致({len(gold_cols)})但数据值或顺序不匹配",
         )
 
-    # 诊断：若预测 SQL 多选了辅助展示列，检查金标列是否为其子集
+    # 诊断：若预测 SQL 多选了辅助展示列，检查金标列是否为其子集（含列重排）
     subset_match = False
-    if len(pred_cols) > len(gold_cols) and len(pred_cols) <= 8:
-        for cols_idx in itertools.combinations(range(len(pred_cols)), len(gold_cols)):
+    if len(pred_cols) > len(gold_cols):
+        if math.perm(len(pred_cols), len(gold_cols)) <= 5000:
+            idx_iter = itertools.permutations(range(len(pred_cols)), len(gold_cols))
+        elif math.comb(len(pred_cols), len(gold_cols)) <= 2000:
+            idx_iter = itertools.combinations(range(len(pred_cols)), len(gold_cols))
+        else:
+            idx_iter = ()
+        for cols_idx in idx_iter:
             projected = [tuple(row[i] for i in cols_idx) for row in pred_rows]
             if _rows_match(gold_rows, projected, order_sensitive=order_sensitive):
                 subset_match = True

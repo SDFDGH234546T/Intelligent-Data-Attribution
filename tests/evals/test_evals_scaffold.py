@@ -145,11 +145,15 @@ def test_recall_metrics_and_local_sandbox_stub(tmp_path: Path) -> None:
     stub = LocalEvalSandboxStub(tmp_path)
     conv_id = uuid4()
     backend = stub.graph_backend(1, conv_id)
-    assert Path(backend.workspace_dir).exists()
+    assert backend.workspace_dir == "/"
     out_path = asyncio.run(
         stub.write_artifact(1, conv_id, "query_1.csv", BytesIO(b"a,b\n1,2\n"))
     )
-    assert Path(out_path).read_bytes() == b"a,b\n1,2\n"
+    assert out_path == "/query_1.csv"
+    assert (tmp_path / "user_1" / str(conv_id) / "query_1.csv").read_bytes() == b"a,b\n1,2\n"
+    read_res = backend.read(out_path)
+    assert read_res.error is None
+    assert "1,2" in read_res.file_data["content"]
 
 
 def test_diff_report_markdown() -> None:

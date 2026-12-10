@@ -1,7 +1,7 @@
 # EVAL_LOG — DataAgent Mini 评测实验台账
 
 ## 0. 评测基准锁（仅在题库/模型/数据变更时更新，并在总览表加分割线）
-- **题库版本**：`evals/datasets/phase1_smoke.jsonl`（共 18 条冒烟集，时间窗 `2026-01` ~ `2026-08`，已通过远程 Doris `validate_dataset` 全量校验）
+- **题库版本**：`evals/datasets/phase1_smoke.jsonl`（**v1.1，共 17 条冒烟集**：`smoke_004` 题面“仓库编码→仓库ID”对齐单表金标，移除双列歧义题 `smoke_010`；时间窗 `2026-01` ~ `2026-08`）
 - **模型配置**：LLM = `deepseek-flash` (`deepseek-deepseek-flash`) | Embedding = `BAAI/bge-m3` | L2 预算 = `planner <= 3, explorer <= 5`（禁用 `shell` 与 `analyst`/`reviewer`，最多 3 次纠错重试）
 - **基线参照**：`v0_baseline`（Commit `578740a`）
 
@@ -18,10 +18,54 @@
 | `exp2_es_conc3` (`--limit 3`) | `578740a+` | ES 查询并发上限 `8 → 3`（解决 SSH 隧道并发超时） | 同上 | **66.7% / 0.0%**<br>(`smoke_002, 003` 均过) | +2 / -0 | 69.0k / 131.9s | 保留 |
 | `exp1b_payload_trim` (`--limit 3`) | `578740a+` | 精简 `semantic_recall` 载荷（去空键+合并 `ref`） | 同上 | 33.3% / **33.3%**<br>(ValidSQL **100%**) | +1 / -1 | **60.9k** / 114.2s | 保留 |
 | `exp1b_full18` (**全量 18 题**) | `578740a+` | 同上，首次完整跑通全量 18 题摸底 | 同上 | **0.0% / 0.0%**<br>(ValidSQL **66.7%**) | - | **66.8k** / 246.0s | **全量基线摸底** |
+| `exp2b_eng_fix` (**9 题未出 SQL 子集**) | `578740a+` | ES 并发 `3→8` + L2 移除 `shell` + 修复 `sandbox_stub` 路径（**未改 Prompt**） | 同上 | 0.0% / 0.0%<br>(ValidSQL **88.9%**, BudgetExceeded **0%**) | - | **62.6k** / 74.1s | **保留（工程修复达标）** |
 
 ---
 
 ## 2. 分轮实验记录（倒序追加，最新在最上）
+
+### [exp2b_eng_fix] 纯工程修复对照（9 题子集，不改 Prompt） — 结论：保留（工程修复达标）
+- **变更边界 & 产物**：
+  1. [app/metadata/services/search.py](app/metadata/services/search.py#L70)：`_DEFAULT_INDEX_QUERY_CONCURRENCY` `3 → 8`；
+  2. [evals/harness/l2_runner.py](evals/harness/l2_runner.py#L95-L135)：移除 `explorer`/`planner` 工具列表中被禁用的 `create_shell_tool(backend)`；
+  3. [evals/harness/sandbox_stub.py](evals/harness/sandbox_stub.py#L28-L71)：`workspace_dir="/"` 且 `write_artifact` 返回 `f"/{name}"`，修复 `read_file` 路径双重拼接报错。
+  - L2 产物（N=9）：`evals/outputs/l2_exp2b_eng_fix_20261210_023159.json`
+- **事先成功标准核对（9 题对比 `exp1b_full18`）**：
+  - `shell` 被拦次数：**`9/9 → 0`**（**达标**）；
+  - `read_file` 报错数：**`9/9 → 1`**（10 次成功；仅 `smoke_008` 模型自造不存在文件名 `/sessions_bounce_by_channel_2026_07.csv`，非路径拼接问题）；
+  - `MainSQLWritten`：**`0/9 (0.0%) → 8/9 (88.9%)`**，`BudgetExceeded`：**`6/9 → 0/9 (0.0%)`**（**大幅达标**）；
+  - `Avg RoundsToMainSQL`：**`2.62` 轮**（此前 `∞` 未写出）；`AvgTotalTokens` **`62,640.4`**（`cache=78.4%`），`P95=74.13s`。
+- **逐题 `recall_context` `partial` 与耗时**：
+  - 前 8 题全部 **`es_errs=0, emb_err=None`（0 次 partial）**，单次耗时 `6.0s ~ 38.6s`（此前 25s~223s）；
+  - 仅 `smoke_016` 在最后阶段 `10:41:30` 触发 `1.13.20.100:9200` `ConnectionTimeout`/`Connect call failed`（`es_errs=70`），导致 `partial` 并以 `NO_SQL` 结束。
+- **附加观察（为什么 Strict EX 仍为 0）**：
+  - 9 题 `SubsetCol=1/9`（`smoke_005`）、`AnySubset=2/9`（`smoke_005, 008`）；其余 6 题在未改 Prompt 的情况下仍出现多选列（如 `smoke_004` 8 列）、擅加总计行或末尾补跑校验 SQL 覆盖主查询（如 `smoke_009`/`014` 跑了 5 条）。
+- **下一步**：工程阻塞已基本清除，正式进入 **Exp-2b Prompt 收紧**（修改 `resources/assistant/explorer/prompt.md` 严格控制列数、禁总计行/多口径与主 SQL 成功即止），先跑 `--limit 3` 冒烟验证。
+
+---
+
+### [exp2b_plan] `exp1b_full18` 深度诊断与 Exp-2b 改进方案 — 状态：已落地工程前置项，待测
+- **6 个 `BUDGET_EXCEEDED_NO_SQL` 逐题诊断**（`sql_attempts=0`，`explorer` 跑满 5 轮未写出业务 SQL）：
+  - `smoke_004`（41,919 tok，63.34s：LLM 28.4s / 工具 34.9s，单表库存聚合）：`recall_est_tokens=4,087`，触发 `shell` 被拦 ×1。
+  - `smoke_005`（64,753 tok，127.86s：LLM 27.9s / 工具 100.0s，2表渠道 GMV）：`recall_est_tokens=8,192`，触发 `shell` 被拦 ×1。
+  - `smoke_009`（73,184 tok，106.27s：LLM 21.6s / 工具 84.7s，2表类目 Top5）：`recall_est_tokens=9,779`，触发 `shell` 被拦 ×1。
+  - `smoke_012`（66,050 tok，122.15s：LLM 22.6s / 工具 99.6s，2 CTE 客单价）：`recall_est_tokens=9,688`，触发 `shell` 被拦 ×1。
+  - `smoke_013`（72,837 tok，246.02s：LLM 23.0s / 工具 223.0s，单表复购率）：`recall_est_tokens=10,840`，触发 `shell` 被拦 ×1。
+  - `smoke_014`（75,657 tok，179.28s：LLM 22.6s / 工具 156.7s，单表退款率）：`recall_est_tokens=11,598`，触发 `shell` 被拦 ×1。
+  - **共性根因**：(1) [l2_runner.py](evals/harness/l2_runner.py) 仍给 `explorer`/`planner` 挂载了 `create_shell_tool(backend)` 再通过中间件拦截，导致 6 题 100%（全量 15/18 题）白白调用 `shell` 被拦浪费轮次；(2) `explorer` 在 5 轮预算内拆分多次 `recall_context` 且远程工具侧耗时高，轮次耗尽仍未调用 `execute_sql`。
+- **另外 12 个 `WRONG_RESULT` 典型归因**（以 `smoke_001~003` 为例）：
+  - `smoke_001`：`列数不符: gold=2, pred=4`（多选辅助列）；
+  - `smoke_002`：`行数不符: gold=5, pred=6`（`GROUP BY ROLLUP` 多出总计行 + 多选 `row_cnt`）；
+  - `smoke_003`：`行数不符: gold=31, pred=1`（主 SQL 查出 31 天后又补跑 1 行汇总 SQL 覆盖 `pred_sql`）。
+- **已落地改进（Exp-2b 工程前置）**：
+  1. [app/metadata/services/search.py](app/metadata/services/search.py#L70)：直连服务器后不再受限于 SSH 隧道，`_DEFAULT_INDEX_QUERY_CONCURRENCY` 从 `3` 恢复为 `8`。
+  2. [evals/harness/l2_runner.py](evals/harness/l2_runner.py#L95-L135)：从 `explorer` 与 `planner` 工具列表中移除 `create_shell_tool(backend)`，其余工具与文件系统权限（`planner` 仅 `read_file`、`explorer` 默认 `build_agent_filesystem`）与原项目 [app/assistant/agents/manager.py](app/assistant/agents/manager.py) 保持一致。
+  - **验证通过**：`ruff check` 通过，`pytest tests/evals/ tests/metadata/test_recall_ranking.py tests/metadata/test_recall_trace.py` 20 passed。
+- **待确认执行的 Prompt 改进（Exp-2b 核心）**：
+  - 修改 [resources/assistant/explorer/prompt.md](resources/assistant/explorer/prompt.md)：明确要求**只 `SELECT` 问题直接要求的维度列与指标列**（禁带辅助 ID/`row_cnt`）、**禁止 `ROLLUP`/`UNION ALL` 多口径总计行**、**主查询 SQL 返回预期结构后立即交付，严禁补跑后续 SQL**。
+  - 完成后先跑 `--limit 3` 冒烟（`--tag exp2b_strict_cols`）验证 `smoke_001~003` 修复效果，再决定跑全量 18 题。
+
+---
 
 ### [exp1b_full18] 全量 18 题摸底验收 — 结论：完成全量摸底，暴露 4 类真实瓶颈
 - **变更边界 & 产物**：

@@ -1,6 +1,29 @@
 # DataAgent Mini — 智能问数与归因分析多智能体平台
 
+[![CI](https://github.com/SDFDGH234546T/Intelligent-Data-Attribution/actions/workflows/ci.yml/badge.svg)](https://github.com/SDFDGH234546T/Intelligent-Data-Attribution/actions/workflows/ci.yml)
+![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Apache Doris 4.0](https://img.shields.io/badge/Apache%20Doris-4.0-00A8E8)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 面向业务数据分析场景的 **Multi-Agent 智能问数与归因分析平台**：将自然语言提问端到端转化为 **元数据混合语义召回 → 受控只读 SQL 取数 → 禁网 Docker 沙箱统计归因与可视化 → 结果复核与报告交付**，并通过 SSE 实时流式展示推理过程与产物附件。
+
+---
+
+## 效果演示
+
+> 将截图放入 [`docs/assets/`](docs/assets/) 后取消下方注释即可在首页展示。
+
+<!--
+### 1. 多智能体流式推理过程
+![多智能体流式推理过程](docs/assets/demo-chat-stream.png)
+
+### 2. 沙箱 HTML 归因报告与图表预览
+![HTML 归因报告预览](docs/assets/demo-report-preview.png)
+
+### 3. Doris 表级权限拦截（`permission_denied`）
+![越权拦截效果](docs/assets/demo-permission-denied.png)
+-->
 
 ---
 

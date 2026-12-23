@@ -1,0 +1,389 @@
+import html
+import pathlib
+import urllib.request
+
+
+def render_via_kroki(mmd_text: str) -> str:
+    req = urllib.request.Request(
+        "https://kroki.io/mermaid/svg",
+        data=mmd_text.encode("utf-8"),
+        headers={
+            "Content-Type": "text/plain; charset=utf-8",
+            "Accept": "image/svg+xml",
+            "User-Agent": "Mozilla/5.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        svg = resp.read().decode("utf-8")
+    if "<svg" not in svg or "</svg>" not in svg or "Syntax error" in svg:
+        raise RuntimeError(f"Invalid SVG returned: {svg[:300]}")
+    return svg
+
+
+HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DataAgent Mini 核心数据流时序图 (POST /api/v1/chat/stream)</title>
+  <style>
+    :root {{
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+    }}
+    * {{ box-sizing: border-box; }}
+    html, body {{
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }}
+    .app {{
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }}
+    .toolbar {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }}
+    .title-group {{
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }}
+    .title {{
+      font-size: 15px;
+      font-weight: 600;
+    }}
+    .subtitle {{
+      font-size: 12px;
+      color: var(--muted);
+    }}
+    .actions {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }}
+    button {{
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }}
+    button:hover {{
+      border-color: #cbd5e1;
+      background: #f1f5f9;
+    }}
+    button.primary {{
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }}
+    button.primary:hover {{
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }}
+    .zoom-badge {{
+      font-size: 12px;
+      color: var(--muted);
+      min-width: 48px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }}
+    .stage {{
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      cursor: grab;
+      background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 20px 20px;
+    }}
+    .stage.dragging {{
+      cursor: grabbing;
+    }}
+    .canvas {{
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      padding: 32px;
+    }}
+    .card {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+      padding: 24px;
+      display: inline-block;
+    }}
+    .card svg {{
+      display: block;
+      max-width: none !important;
+      height: auto;
+    }}
+    .source-panel {{
+      position: fixed;
+      top: 58px;
+      right: 16px;
+      bottom: 16px;
+      width: min(560px, calc(100vw - 32px));
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.25);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 20;
+    }}
+    .source-panel.open {{
+      display: flex;
+    }}
+    .source-header {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #1e293b;
+      font-size: 13px;
+      font-weight: 500;
+    }}
+    .source-header button {{
+      background: #334155;
+      border-color: #475569;
+      color: #f8fafc;
+      padding: 4px 10px;
+      font-size: 12px;
+    }}
+    .source-panel pre {{
+      margin: 0;
+      padding: 14px;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.55;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      flex: 1;
+    }}
+    .hint {{
+      position: fixed;
+      left: 16px;
+      bottom: 14px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      pointer-events: none;
+    }}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="toolbar">
+      <div class="title-group">
+        <div class="title">DataAgent Mini 核心数据流时序图</div>
+        <div class="subtitle">POST /api/v1/chat/stream · 鉴权受理 → 后台 Run &amp; SSE → 多智能体与工具链路（离线可查看）</div>
+      </div>
+      <div class="actions">
+        <button id="btn-zoom-out" title="缩小">－</button>
+        <span class="zoom-badge" id="zoom-label">100%</span>
+        <button id="btn-zoom-in" title="放大">＋</button>
+        <button id="btn-fit">适应窗口</button>
+        <button id="btn-reset">100%</button>
+        <button id="btn-source">查看 Mermaid 源码</button>
+        <button id="btn-download" class="primary">下载 SVG</button>
+      </div>
+    </header>
+
+    <main class="stage" id="stage">
+      <div class="canvas" id="canvas">
+        <div class="card" id="svg-host">
+          {svg_content}
+        </div>
+      </div>
+      <div class="hint">滚轮缩放 · 按住左键拖拽平移 · 双击适应窗口</div>
+    </main>
+
+    <aside class="source-panel" id="source-panel">
+      <div class="source-header">
+        <span>chat-stream-sequence.mmd</span>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-copy">复制源码</button>
+          <button id="btn-close-source">关闭</button>
+        </div>
+      </div>
+      <pre id="mmd-source">{mmd_escaped}</pre>
+    </aside>
+  </div>
+
+  <script>
+    const stage = document.getElementById('stage');
+    const canvas = document.getElementById('canvas');
+    const svgHost = document.getElementById('svg-host');
+    const zoomLabel = document.getElementById('zoom-label');
+    const sourcePanel = document.getElementById('source-panel');
+    const mmdSource = document.getElementById('mmd-source');
+
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    function applyTransform() {{
+      canvas.style.transform = `translate(${{tx}}px, ${{ty}}px) scale(${{scale}})`;
+      zoomLabel.textContent = `${{Math.round(scale * 100)}}%`;
+    }}
+
+    function fitToStage() {{
+      const stageRect = stage.getBoundingClientRect();
+      const contentWidth = canvas.offsetWidth;
+      const contentHeight = canvas.offsetHeight;
+      if (!contentWidth || !contentHeight) return;
+      const pad = 24;
+      const s = Math.min(
+        (stageRect.width - pad * 2) / contentWidth,
+        (stageRect.height - pad * 2) / contentHeight,
+        1
+      );
+      scale = Math.max(0.2, s);
+      tx = Math.max(pad, (stageRect.width - contentWidth * scale) / 2);
+      ty = Math.max(pad, (stageRect.height - contentHeight * scale) / 2);
+      applyTransform();
+    }}
+
+    function zoomAt(factor, clientX, clientY) {{
+      const rect = stage.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      const nextScale = Math.min(3, Math.max(0.2, scale * factor));
+      const ratio = nextScale / scale;
+      tx = x - (x - tx) * ratio;
+      ty = y - (y - ty) * ratio;
+      scale = nextScale;
+      applyTransform();
+    }}
+
+    stage.addEventListener('wheel', (e) => {{
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      zoomAt(factor, e.clientX, e.clientY);
+    }}, {{ passive: false }});
+
+    stage.addEventListener('mousedown', (e) => {{
+      if (e.button !== 0) return;
+      dragging = true;
+      startX = e.clientX - tx;
+      startY = e.clientY - ty;
+      stage.classList.add('dragging');
+    }});
+
+    window.addEventListener('mousemove', (e) => {{
+      if (!dragging) return;
+      tx = e.clientX - startX;
+      ty = e.clientY - startY;
+      applyTransform();
+    }});
+
+    window.addEventListener('mouseup', () => {{
+      dragging = false;
+      stage.classList.remove('dragging');
+    }});
+
+    stage.addEventListener('dblclick', fitToStage);
+
+    document.getElementById('btn-zoom-in').addEventListener('click', () => {{
+      const r = stage.getBoundingClientRect();
+      zoomAt(1.2, r.left + r.width / 2, r.top + r.height / 2);
+    }});
+
+    document.getElementById('btn-zoom-out').addEventListener('click', () => {{
+      const r = stage.getBoundingClientRect();
+      zoomAt(0.83, r.left + r.width / 2, r.top + r.height / 2);
+    }});
+
+    document.getElementById('btn-fit').addEventListener('click', fitToStage);
+
+    document.getElementById('btn-reset').addEventListener('click', () => {{
+      scale = 1;
+      tx = 24;
+      ty = 24;
+      applyTransform();
+    }});
+
+    document.getElementById('btn-source').addEventListener('click', () => {{
+      sourcePanel.classList.toggle('open');
+    }});
+
+    document.getElementById('btn-close-source').addEventListener('click', () => {{
+      sourcePanel.classList.remove('open');
+    }});
+
+    document.getElementById('btn-copy').addEventListener('click', async (e) => {{
+      await navigator.clipboard.writeText(mmdSource.textContent);
+      e.target.textContent = '已复制';
+      setTimeout(() => (e.target.textContent = '复制源码'), 1500);
+    }});
+
+    document.getElementById('btn-download').addEventListener('click', () => {{
+      const svgEl = svgHost.querySelector('svg');
+      if (!svgEl) return;
+      const blob = new Blob([svgEl.outerHTML], {{ type: 'image/svg+xml;charset=utf-8' }});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'chat-stream-sequence.svg';
+      a.click();
+      URL.revokeObjectURL(url);
+    }});
+
+    window.addEventListener('load', fitToStage);
+    window.addEventListener('resize', fitToStage);
+  </script>
+</body>
+</html>
+"""
+
+
+def main() -> None:
+    diagrams_dir = pathlib.Path(r"d:\0708\14_智数归因项目\代码\dataagent-mini\diagrams")
+    mmd_path = diagrams_dir / "chat-stream-sequence.mmd"
+    html_path = diagrams_dir / "chat-stream-sequence.html"
+
+    mmd_text = mmd_path.read_text(encoding="utf-8")
+    svg_content = render_via_kroki(mmd_text)
+    html_text = HTML_TEMPLATE.format(
+        svg_content=svg_content,
+        mmd_escaped=html.escape(mmd_text),
+    )
+    html_path.write_text(html_text, encoding="utf-8")
+    print(f"OK: {html_path} ({len(html_text)} chars, svg={len(svg_content)} chars)")
+
+
+if __name__ == "__main__":
+    main()

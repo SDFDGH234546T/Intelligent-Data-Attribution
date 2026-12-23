@@ -1,0 +1,24 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+.ruff_cache/
+
+.venv
+.env
+logs
+node_modules
+.deepagents/workspaces/
+evals/outputs/
+
+# Local / editor / OS temp files
+*.dtmp
+.DS_Store
+Thumbs.db
+
+# Personal interview & study notes (kept locally, excluded from repo)
+private_notes/

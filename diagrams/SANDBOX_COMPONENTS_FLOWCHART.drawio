@@ -1,0 +1,289 @@
+<mxfile host="app.diagrams.net" modified="2026-12-04T10:50:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="sandbox-7-components-flowchart" name="沙箱 7 个组件调用流程图">
+    <mxGraphModel dx="1520" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1640" pageHeight="1560" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <!-- 标题 -->
+        <mxCell id="TITLE" value="沙箱 7 个核心组件调用流程图" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontFamily=Microsoft YaHei;fontSize=21;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="650" y="16" width="320" height="40" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 入口与分流 ==================== -->
+        <mxCell id="CALLER" value="上层业务发起沙箱调用&#xa;（智能体执行与文件操作 / 产物交付与下载 / 会话清理与定时回收）" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=13;fontStyle=1;fontColor=#1E3A8A;" vertex="1" parent="1">
+          <mxGeometry x="530" y="72" width="560" height="52" as="geometry"/>
+        </mxCell>
+
+        <!-- 组件 1：沙箱管理器 -->
+        <mxCell id="C1_MANAGER" value="① 沙箱管理器（统一入口与编排中枢）&#xa;统筹工作区准备、产物交付与下载、存储容器恢复、会话删除及后台空闲回收" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=12.5;fontStyle=1;fontColor=#1E3A8A;" vertex="1" parent="1">
+          <mxGeometry x="515" y="164" width="590" height="62" as="geometry"/>
+        </mxCell>
+
+        <!-- 场景分流菱形 -->
+        <mxCell id="ROUTE_OP" value="按业务调用类型分流" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.8;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="670" y="264" width="280" height="72" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 左侧共享基础设施组件：组件 2 路径安全 & 组件 3 归属协调 ==================== -->
+        <mxCell id="C2_PATHS" value="② 路径与安全边界校验&#xa;规范化会话工作区与相对路径&#xa;拦截父级越界、非法字符与跨会话访问" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF9C3;strokeColor=#CA8A04;strokeWidth=1.8;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#713F12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="420" width="280" height="82" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="ERR_PATH" value="拦截请求：拒绝非法或越界路径" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="75" y="544" width="250" height="44" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="C3_OWNERSHIP" value="③ 归属与租约协调器&#xa;维护运行时租约、操作租约、容量锁、&#xa;用户变更锁、维护窗口与删除墓碑&#xa;（原子核验“未删除、未维护”后放行）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E8FF;strokeColor=#7C3AED;strokeWidth=1.8;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#3B0764;" vertex="1" parent="1">
+          <mxGeometry x="60" y="750" width="280" height="106" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="ERR_OWN" value="拒绝或等待：会话已删除 / 正在维护 / 协调异常" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="45" y="902" width="310" height="46" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 分支 A（中左）：会话执行与文件操作链 ==================== -->
+        <mxCell id="C6_BACKEND" value="④ 会话执行后端（绑定用户、会话与独立执行身份）&#xa;承接智能体文件读写、编辑、批量上传下载与命令执行" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECFEFF;strokeColor=#0891B2;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#164E63;" vertex="1" parent="1">
+          <mxGeometry x="420" y="424" width="380" height="74" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="BACKEND_OP" value="操作类型？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="520" y="544" width="180" height="68" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="BACKEND_FILE" value="文件读写 / 编辑 / 上传下载&#xa;登记操作租约 → 获取运行容器 →&#xa;以会话身份完成受控文件操作" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0F9FF;strokeColor=#0284C7;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="405" y="662" width="235" height="78" as="geometry"/>
+        </mxCell>
+
+        <!-- 组件 7：Shell 作业执行器 -->
+        <mxCell id="C7_SHELL" value="⑤ Shell 作业执行器&#xa;复用后端租约、容器与会话身份&#xa;以独立进程组运行命令并控制长输出日志" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#14532D;" vertex="1" parent="1">
+          <mxGeometry x="665" y="662" width="290" height="78" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="CHK_CANCEL" value="执行中是否收到&#xa;取消指令？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="720" y="786" width="180" height="70" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="SHELL_CANCEL" value="终止整个进程组（先优雅终止、超时强杀）&#xa;清理控制文件并传播中断状态" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#FFF7ED;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#9A3412;" vertex="1" parent="1">
+          <mxGeometry x="655" y="902" width="310" height="54" as="geometry"/>
+        </mxCell>
+
+        <!-- 组件 5：容器运行池 -->
+        <mxCell id="C5_POOL" value="⑥ 容器运行池（全局并发容量调度与空闲回收）&#xa;核验运行容器数量：已运行直接复用，未满直接启动，满载则按活跃度淘汰闲置容器" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0E7FF;strokeColor=#4F46E5;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#312E81;" vertex="1" parent="1">
+          <mxGeometry x="405" y="1020" width="560" height="68" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="CHK_CAP" value="容器容量是否充足&#xa;或成功腾出空闲名额？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="560" y="1132" width="250" height="74" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="ERR_CAP" value="拒绝启动：返回运行容量已满&#xa;（不强杀活跃任务）" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#FEF2F2;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#991B1B;" vertex="1" parent="1">
+          <mxGeometry x="150" y="1144" width="250" height="50" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 分支 B（中右）：产物交付与历史附件读取 ==================== -->
+        <mxCell id="C4_ARCHIVE" value="⑦ 归档存储层（持久卷归档读写与身份注册）&#xa;无需启动容器即可读写历史附件、写入交付产物、&#xa;校验文件属主/类型/大小并维护会话身份注册" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE7F3;strokeColor=#DB2777;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=12;fontStyle=1;fontColor=#831843;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="420" width="360" height="86" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="CHK_VOL" value="用户容器是否存在？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFBEB;strokeColor=#D97706;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="1100" y="556" width="220" height="68" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="RECOVER_VOL" value="若数据卷仍存在：挂载原卷恢复停止态存储容器&#xa;（不占运行容量，数据卷缺失则返回不存在）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF1F2;strokeColor=#E11D48;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#881337;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="672" width="340" height="64" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="ARCHIVE_DONE" value="完成产物写入或附件校验下载&#xa;返回交付路径或文件内容" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECFDF5;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#065F46;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="790" width="280" height="58" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 分支 C（最右）：生命周期清理与空闲回收 ==================== -->
+        <mxCell id="CLEANUP_BOX" value="会话删除与定时空闲回收&#xa;• 删除会话：立墓碑 → 维护窗口等活跃操作结束 →&#xa;  经归档层清理目录与身份注册&#xa;• 空闲回收：经运行池停止或移除闲置容器（保留数据卷）" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;fillColor=#F8FAFC;strokeColor=#64748B;strokeWidth=1.8;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#1E293B;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="968" width="460" height="106" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 统一终态输出 ==================== -->
+        <mxCell id="END" value="释放操作租约、刷新用户活跃时间并向调用方返回执行结果" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#D1FAE5;strokeColor=#047857;strokeWidth=2;fontFamily=Microsoft YaHei;fontSize=13;fontStyle=1;fontColor=#064E3B;" vertex="1" parent="1">
+          <mxGeometry x="550" y="1360" width="520" height="54" as="geometry"/>
+        </mxCell>
+
+        <!-- ==================== 连线定义 ==================== -->
+
+        <!-- 顶部主干 -->
+        <mxCell id="E1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1" source="CALLER" target="C1_MANAGER">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1" source="C1_MANAGER" target="ROUTE_OP">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- 分流三条主线 -->
+        <mxCell id="E3" value="获取会话执行后端" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0891B2;strokeWidth=1.6;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#0891B2;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ROUTE_OP" target="C6_BACKEND">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="610" y="300"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E4" value="产物交付 / 附件校验与下载" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#DB2777;strokeWidth=1.6;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#DB2777;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ROUTE_OP" target="C4_ARCHIVE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1210" y="300"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E5" value="会话删除 / 后台空闲回收" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#475569;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="ROUTE_OP" target="CLEANUP_BOX">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1550" y="300"/>
+              <mxPoint x="1550" y="1021"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 路径校验交互（组件 2） -->
+        <mxCell id="E6" value="路径规范与越界校验" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#CA8A04;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#A16207;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="C6_BACKEND" target="C2_PATHS">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E7" value="校验不通过" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="C2_PATHS" target="ERR_PATH">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E8" value="附件路径校验" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#CA8A04;strokeWidth=1.3;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.2;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="C4_ARCHIVE" target="C2_PATHS">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="990" y="437"/>
+              <mxPoint x="990" y="378"/>
+              <mxPoint x="200" y="378"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 会话后端分流 -->
+        <mxCell id="E9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0891B2;strokeWidth=1.5;" edge="1" parent="1" source="C6_BACKEND" target="BACKEND_OP">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E10" value="文件操作" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0284C7;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#0284C7;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="BACKEND_OP" target="BACKEND_FILE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="500" y="578"/>
+              <mxPoint x="500" y="636"/>
+              <mxPoint x="522" y="636"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E11" value="执行 Shell 命令" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#16A34A;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#16A34A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="BACKEND_OP" target="C7_SHELL">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="810" y="578"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Shell 取消分支 -->
+        <mxCell id="E12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#16A34A;strokeWidth=1.5;" edge="1" parent="1" source="C7_SHELL" target="CHK_CANCEL">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E13" value="是" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#EA580C;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#EA580C;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="CHK_CANCEL" target="SHELL_CANCEL">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- 后端与 Shell 申请运行中容器（调用组件 6：容器运行池） -->
+        <mxCell id="E14" value="申请运行容器" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#4F46E5;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#4F46E5;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.21;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="BACKEND_FILE" target="C5_POOL">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E15" value="否（正常执行，申请容器）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#4F46E5;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#4F46E5;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.45;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="CHK_CANCEL" target="C5_POOL">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="657" y="821"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 归属协调交互（组件 3） -->
+        <mxCell id="E16" value="登记操作租约" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#7C3AED;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" edge="1" parent="1" source="BACKEND_FILE" target="C3_OWNERSHIP">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="372" y="701"/>
+              <mxPoint x="372" y="782"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E17" value="容量锁 / 活跃态核验" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#7C3AED;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#7C3AED;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.75;entryDx=0;entryDy=0;" edge="1" parent="1" source="C5_POOL" target="C3_OWNERSHIP">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="372" y="1054"/>
+              <mxPoint x="372" y="830"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E18" value="核验失败" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="C3_OWNERSHIP" target="ERR_OWN">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- 容器容量判定 -->
+        <mxCell id="E19" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#4F46E5;strokeWidth=1.5;" edge="1" parent="1" source="C5_POOL" target="CHK_CAP">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E20" value="否" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#DC2626;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=12;fontColor=#DC2626;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="CHK_CAP" target="ERR_CAP">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E21" value="是（容器就绪并完成执行）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#059669;strokeWidth=1.6;fontFamily=Microsoft YaHei;fontSize=11.5;fontColor=#059669;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.26;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="CHK_CAP" target="END">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <!-- 归档存储链路（组件 7） -->
+        <mxCell id="E22" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#DB2777;strokeWidth=1.5;" edge="1" parent="1" source="C4_ARCHIVE" target="CHK_VOL">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E23" value="否（已被空闲回收）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#E11D48;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#E11D48;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="CHK_VOL" target="RECOVER_VOL">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E24" value="是（含已停止态）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#059669;strokeWidth=1.5;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#059669;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="CHK_VOL" target="ARCHIVE_DONE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1420" y="590"/>
+              <mxPoint x="1420" y="819"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="E25" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#059669;strokeWidth=1.5;" edge="1" parent="1" source="RECOVER_VOL" target="ARCHIVE_DONE">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E26" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#047857;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.72;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="ARCHIVE_DONE" target="END">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1210" y="900"/>
+              <mxPoint x="1000" y="900"/>
+              <mxPoint x="1000" y="1300"/>
+              <mxPoint x="924" y="1300"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 清理与回收联动运行池及输出 -->
+        <mxCell id="E27" value="触发空闲回收" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#64748B;strokeWidth=1.4;fontFamily=Microsoft YaHei;fontSize=11;fontColor=#475569;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.65;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="CLEANUP_BOX" target="C5_POOL">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="E28" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#64748B;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.88;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="CLEANUP_BOX" target="END">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1260" y="1300"/>
+              <mxPoint x="1008" y="1300"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <!-- Shell 取消也汇入释放租约收尾 -->
+        <mxCell id="E29" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;strokeColor=#EA580C;strokeWidth=1.4;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.55;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="SHELL_CANCEL" target="END">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="985" y="929"/>
+              <mxPoint x="985" y="1280"/>
+              <mxPoint x="836" y="1280"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

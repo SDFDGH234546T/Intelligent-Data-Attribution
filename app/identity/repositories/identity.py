@@ -1,0 +1,32 @@
+"""身份模块的 PG 仓储：users 与 doris_query_identities 两张表的只读查询。"""
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.identity.models.account import User
+from app.identity.models.doris import DorisQueryIdentity
+
+
+class IdentityPGRepo:
+    """读取用户及 Doris 查询身份。"""
+
+    def __init__(self, session: AsyncSession) -> None:
+        """绑定身份数据库会话。"""
+        self._session = session
+
+    async def list_users(self) -> list[User]:
+        """按 ID 升序读取用户列表。"""
+        return list(await self._session.scalars(select(User).order_by(User.id)))
+
+    async def get_user_by_id(self, user_id: int) -> User | None:
+        """按主键读取用户。"""
+        return await self._session.scalar(select(User).where(User.id == user_id).execution_options(populate_existing=True))
+
+    async def get_query_identity(
+        self,
+        role_name: str,
+    ) -> DorisQueryIdentity | None:
+        """按 Doris 角色读取查询账号和凭据。"""
+        return await self._session.scalar(
+            select(DorisQueryIdentity).where(DorisQueryIdentity.role_name == role_name)
+        )

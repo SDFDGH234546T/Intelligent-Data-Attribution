@@ -1,0 +1,384 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="2050" viewBox="0 0 1440 2050" role="img" aria-label="元数据全量导入与增量同步流程图">
+  <defs>
+    <style>
+      .bg { fill: #F8FAFC; }
+      .title { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 24px; font-weight: 700; fill: #0F172A; text-anchor: middle; }
+      .subtitle { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 13px; fill: #64748B; text-anchor: middle; }
+      .group-title { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 14px; font-weight: 700; fill: #334155; }
+      .node-title { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 13.5px; font-weight: 600; fill: #0F172A; text-anchor: middle; }
+      .node-sub { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 12px; fill: #475569; text-anchor: middle; }
+      .node-err-title { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 13px; font-weight: 600; fill: #991B1B; text-anchor: middle; }
+      .node-err-sub { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 11.5px; fill: #B91C1C; text-anchor: middle; }
+      .node-ok-title { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 13.5px; font-weight: 600; fill: #065F46; text-anchor: middle; }
+      .node-ok-sub { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 12px; fill: #047857; text-anchor: middle; }
+      .edge-label { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 12px; font-weight: 600; fill: #334155; text-anchor: middle; }
+      .edge-label-err { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 11.5px; font-weight: 600; fill: #DC2626; text-anchor: middle; }
+      .edge-label-ok { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 12px; font-weight: 600; fill: #059669; text-anchor: middle; }
+      .edge { fill: none; stroke: #475569; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .edge-ok { fill: none; stroke: #059669; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .edge-err { fill: none; stroke: #DC2626; stroke-width: 1.6; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round; }
+      .edge-loop { fill: none; stroke: #2563EB; stroke-width: 1.6; stroke-dasharray: 5 3; stroke-linecap: round; stroke-linejoin: round; }
+      .badge-bg { fill: #FFFFFF; stroke: #E2E8F0; stroke-width: 1; rx: 4; }
+    </style>
+
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-ok" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-err" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+    <marker id="arrow-loop" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+  </defs>
+
+  <!-- 背景 -->
+  <rect x="0" y="0" width="1440" height="2050" class="bg"/>
+
+  <!-- 标题栏 -->
+  <text x="720" y="48" class="title">元数据全量导入与增量同步流程图</text>
+  <text x="720" y="72" class="subtitle">scripts/import_metadata.py  →  app/metadata/runtime.py  →  app/metadata/services/index.py</text>
+
+  <!-- ================= 分区背景框 ================= -->
+
+  <!-- 分区一：互斥锁与资源生命周期 -->
+  <rect x="300" y="348" width="840" height="196" rx="14" fill="#F0F9FF" stroke="#7DD3FC" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="318" y="370" class="group-title">互斥锁与资源生命周期 (metadata_import_service)</text>
+
+  <!-- 分区二（左）：全量导入链路 -->
+  <rect x="75" y="640" width="615" height="475" rx="14" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.5"/>
+  <text x="95" y="665" class="group-title">全量导入链路 (import_full)</text>
+
+  <!-- 分区三（右）：增量取值同步链路 -->
+  <rect x="750" y="640" width="615" height="475" rx="14" fill="#ECFEFF" stroke="#67E8F9" stroke-width="1.5"/>
+  <text x="770" y="665" class="group-title">增量取值同步链路 (import_incremental_values)</text>
+
+  <!-- 分区四（底通栏）：逐字段取值同步与水位推进 -->
+  <rect x="75" y="1158" width="1290" height="608" rx="14" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.5"/>
+  <text x="95" y="1183" class="group-title">逐字段取值同步与水位推进 (_sync_column_values → _sync_column_value_index → _run_value_sync)</text>
+
+  <!-- ================= 节点：入口与前置校验 ================= -->
+
+  <!-- START -->
+  <rect x="550" y="96" width="340" height="44" rx="22" fill="#EFF6FF" stroke="#2563EB" stroke-width="2" filter="url(#shadow)"/>
+  <text x="720" y="123" class="node-title">CLI 触发 scripts/import_metadata.py</text>
+
+  <!-- MODE 决策六边形 -->
+  <polygon points="620,176 820,176 842,202 820,228 620,228 598,202" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="207" class="node-title">选择运行模式？</text>
+
+  <!-- YAML 校验六边形 -->
+  <polygon points="275,262 605,262 627,292 605,322 275,322 253,292" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="440" y="287" class="node-title">parse_metadata_yaml 前置校验</text>
+  <text x="440" y="306" class="node-sub">非空 · UTF-8 · YAML · Pydantic · 重名与引用</text>
+
+  <!-- ERR_YAML -->
+  <rect x="30" y="266" width="175" height="52" rx="26" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="117.5" y="288" class="node-err-title">前置退出码 1</text>
+  <text x="117.5" y="306" class="node-err-sub">未抢锁、未改库</text>
+
+  <!-- ================= 节点：互斥锁与资源托管 ================= -->
+
+  <!-- LOCK 决策六边形 -->
+  <polygon points="575,380 865,380 887,408 865,436 575,436 553,408" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="403" class="node-title">Redis 非阻塞抢锁</text>
+  <text x="720" y="422" class="node-sub">TTL=60s, blocking=False</text>
+
+  <!-- ERR_LOCK -->
+  <rect x="1185" y="382" width="215" height="52" rx="26" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="1292.5" y="404" class="node-err-title">冲突退出码 1</text>
+  <text x="1292.5" y="422" class="node-err-sub">已有导入任务正在运行</text>
+
+  <!-- INIT -->
+  <rect x="425" y="466" width="590" height="60" rx="10" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="491" class="node-title">TaskGroup 启动后台续租（每 20s 重置 TTL=60s）</text>
+  <text x="720" y="511" class="node-sub">AsyncExitStack 初始化 PG / Doris / ES / Embedding，并执行 PG init_tables()</text>
+
+  <!-- DISPATCH -->
+  <polygon points="620,564 820,564 842,588 820,612 620,612 598,588" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="593" class="node-title">按运行模式分流</text>
+
+  <!-- ================= 节点：全量导入链路 ================= -->
+
+  <!-- F1 -->
+  <polygon points="155,682 610,682 632,712 610,742 155,742 133,712" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="382.5" y="707" class="node-title">_build_metadata 校验 Doris 源表</text>
+  <text x="382.5" y="726" class="node-sub">表存在 · 反查主键 · 游标列与字段存在 · 批量采样</text>
+
+  <!-- F2 -->
+  <rect x="135" y="776" width="495" height="54" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="382.5" y="799" class="node-title">依次 reset_index() 清空并重建三份 ES 索引</text>
+  <text x="382.5" y="818" class="node-sub">ColumnESRepo · MetricESRepo · ValueESRepo</text>
+
+  <!-- F3 -->
+  <rect x="135" y="860" width="495" height="54" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="382.5" y="883" class="node-title">PG 单事务 replace_catalog()</text>
+  <text x="382.5" y="902" class="node-sub">整体替换元数据目录并重置字段水位（失败自动回滚旧目录）</text>
+
+  <!-- F4 -->
+  <rect x="135" y="944" width="495" height="54" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="382.5" y="967" class="node-title">构建字段 &amp; 指标语义索引</text>
+  <text x="382.5" y="986" class="node-sub">NFC 规范化去重 → 64 条/批向量化 → 确定性 UUID5 写入 ES</text>
+
+  <!-- F5 -->
+  <rect x="135" y="1028" width="495" height="56" rx="10" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="382.5" y="1051" class="node-title">筛选 index_values=True 的字段</text>
+  <text x="382.5" y="1070" class="node-sub">进入取值同步（mode="full"）</text>
+
+  <!-- ================= 节点：增量取值同步链路 ================= -->
+
+  <!-- I1 -->
+  <rect x="810" y="684" width="495" height="54" rx="10" fill="#FFFFFF" stroke="#0891B2" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="1057.5" y="707" class="node-title">单事务读取 PG 已有表与字段目录快照</text>
+  <text x="1057.5" y="726" class="node-sub">list_table_infos() &amp; list_column_infos()</text>
+
+  <!-- I2 -->
+  <polygon points="900,776 1215,776 1237,804 1215,832 900,832 878,804" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="1057.5" y="809" class="node-title">已有元数据目录是否非空？</text>
+
+  <!-- I3 -->
+  <rect x="810" y="886" width="495" height="66" rx="10" fill="#CFFAFE" stroke="#0E7490" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="1057.5" y="911" class="node-title">取交集筛选增量同步目标字段</text>
+  <text x="1057.5" y="930" class="node-sub">表已配 value_index_cursor_column  AND  字段 index_values=True</text>
+  <text x="1057.5" y="945" class="node-sub">进入取值同步（mode="incremental"）</text>
+
+  <!-- 增量说明卡片 -->
+  <rect x="810" y="1008" width="495" height="68" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="1057.5" y="1034" class="node-title" style="fill:#334155;">增量边界说明</text>
+  <text x="1057.5" y="1056" class="node-sub">不修改 PG 表/列/指标目录，不重建字段与指标语义索引，仅刷新枚举值索引</text>
+
+  <!-- ================= 节点：逐字段取值同步与水位推进 ================= -->
+
+  <!-- V_CACHE -->
+  <rect x="435" y="1198" width="570" height="44" rx="10" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="1225" class="node-title">清空本批次上界缓存 _value_upper_bounds，对目标字段键保序去重</text>
+
+  <!-- V_LOOP -->
+  <rect x="395" y="1268" width="650" height="54" rx="10" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="1291" class="node-title">逐字段事务读取 PG 游标列与旧水位，ensure_index() 兜底建索引</text>
+  <text x="720" y="1310" class="node-sub">查询并缓存同表 max(游标列) 作为上界 upper_bound（同表多字段复用缓存，不重复查库）</text>
+
+  <!-- V_MODE -->
+  <polygon points="620,1348 820,1348 842,1372 820,1396 620,1396 598,1372" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="1377" class="node-title">当前同步模式？</text>
+
+  <!-- V_FULL -->
+  <rect x="200" y="1430" width="380" height="52" rx="10" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="390" y="1453" class="node-title">全量流式扫描全表该列取值</text>
+  <text x="390" y="1471" class="node-sub">iter_column_value_batches()</text>
+
+  <!-- V_CHK -->
+  <polygon points="845,1428 1225,1428 1247,1456 1225,1484 845,1484 823,1456" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="1035" y="1451" class="node-title">upper_bound 存在且 &gt; previous_cursor？</text>
+  <text x="1035" y="1470" class="node-sub">反序列化旧水位并按原类型比较</text>
+
+  <!-- V_UPSERT -->
+  <rect x="200" y="1528" width="440" height="58" rx="10" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="420" y="1552" class="node-title">过滤 NULL → 序列化 → 分批幂等 upsert 至 ES</text>
+  <text x="420" y="1572" class="node-sub">有写入条数时触发 value_repo.refresh()</text>
+
+  <!-- V_INC -->
+  <rect x="720" y="1530" width="360" height="54" rx="10" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="900" y="1553" class="node-title">流式扫描 (previous_cursor, upper_bound]</text>
+  <text x="900" y="1571" class="node-sub">iter_changed_column_value_batches()</text>
+
+  <!-- V_SKIP -->
+  <rect x="1140" y="1532" width="190" height="50" rx="10" fill="#F1F5F9" stroke="#64748B" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="1235" y="1554" class="node-title" style="fill:#334155;">跳过当前字段</text>
+  <text x="1235" y="1571" class="node-sub">无新增数据，保留原水位</text>
+
+  <!-- V_WM -->
+  <polygon points="275,1618 565,1618 587,1643 565,1668 275,1668 253,1643" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="420" y="1648" class="node-title">新水位非空且较旧水位推进？</text>
+
+  <!-- V_COMMIT -->
+  <rect x="690" y="1618" width="390" height="50" rx="10" fill="#DCFCE7" stroke="#15803D" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="885" y="1640" class="node-ok-title">PG 单事务提交该字段新水位</text>
+  <text x="885" y="1658" class="node-ok-sub">带类型标签 JSONB（datetime / date / decimal / int 等）</text>
+
+  <!-- V_NEXT -->
+  <polygon points="600,1702 840,1702 862,1725 840,1748 600,1748 578,1725" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="720" y="1730" class="node-title">还有下一个字段？</text>
+
+  <!-- ================= 节点：收尾与退出 ================= -->
+
+  <!-- ERR_ABORT -->
+  <rect x="155" y="1802" width="460" height="48" rx="10" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="385" y="1831" class="node-err-title">异常兜底：中止后续流程，保留未完成字段原水位</text>
+
+  <!-- CLEAN_FAIL -->
+  <rect x="155" y="1876" width="460" height="48" rx="10" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="385" y="1905" class="node-err-title">finally：取消续租 → 逆序关闭连接 → 按 token 释放 Redis 锁</text>
+
+  <!-- FAIL -->
+  <rect x="155" y="1950" width="460" height="46" rx="23" fill="#FEE2E2" stroke="#B91C1C" stroke-width="2" filter="url(#shadow)"/>
+  <text x="385" y="1978" class="node-err-title">异常退出码 1（若已 reset_index 需重跑全量恢复）</text>
+
+  <!-- CLEAN_OK -->
+  <rect x="825" y="1840" width="460" height="48" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="1055" y="1869" class="node-ok-title">finally：取消续租 → 逆序关闭连接 → 按 token 释放 Redis 锁</text>
+
+  <!-- DONE -->
+  <rect x="825" y="1926" width="460" height="48" rx="24" fill="#D1FAE5" stroke="#047857" stroke-width="2" filter="url(#shadow)"/>
+  <text x="1055" y="1955" class="node-ok-title">正常退出码 0：元数据目录、三份索引与同步水位生效</text>
+
+  <!-- ================= 连线与标签 ================= -->
+
+  <!-- START -> MODE -->
+  <path d="M 720 140 L 720 176" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- MODE -> YAML (全量) -->
+  <path d="M 598 202 L 440 202 L 440 262" class="edge" marker-end="url(#arrow)"/>
+  <rect x="462" y="188" width="90" height="22" class="badge-bg"/>
+  <text x="507" y="203" class="edge-label">--full 全量</text>
+
+  <!-- YAML -> ERR_YAML (失败) -->
+  <path d="M 253 292 L 205 292" class="edge-err" marker-end="url(#arrow-err)"/>
+  <text x="230" y="284" class="edge-label-err">失败</text>
+
+  <!-- YAML -> LOCK (通过) -->
+  <path d="M 440 322 L 440 408 L 553 408" class="edge" marker-end="url(#arrow)"/>
+  <rect x="472" y="395" width="42" height="20" class="badge-bg"/>
+  <text x="493" y="409" class="edge-label">通过</text>
+
+  <!-- MODE -> LOCK (增量) -->
+  <path d="M 842 202 L 980 202 L 980 408 L 887 408" class="edge" marker-end="url(#arrow)"/>
+  <rect x="886" y="188" width="128" height="22" class="badge-bg"/>
+  <text x="950" y="203" class="edge-label">--incremental 增量</text>
+
+  <!-- LOCK -> ERR_LOCK (失败) -->
+  <path d="M 887 408 L 1185 408" class="edge-err" marker-end="url(#arrow-err)"/>
+  <rect x="1032" y="395" width="42" height="20" class="badge-bg"/>
+  <text x="1053" y="409" class="edge-label-err">失败</text>
+
+  <!-- LOCK -> INIT (成功) -->
+  <path d="M 720 436 L 720 466" class="edge-ok" marker-end="url(#arrow-ok)"/>
+  <text x="742" y="455" class="edge-label-ok">成功</text>
+
+  <!-- INIT -> DISPATCH -->
+  <path d="M 720 526 L 720 564" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- DISPATCH -> F1 / I1 -->
+  <path d="M 598 588 L 382.5 588 L 382.5 682" class="edge" marker-end="url(#arrow)"/>
+  <rect x="448" y="575" width="70" height="22" class="badge-bg"/>
+  <text x="483" y="590" class="edge-label">全量导入</text>
+
+  <path d="M 842 588 L 1057.5 588 L 1057.5 684" class="edge" marker-end="url(#arrow)"/>
+  <rect x="905" y="575" width="96" height="22" class="badge-bg"/>
+  <text x="953" y="590" class="edge-label">增量取值同步</text>
+
+  <!-- 全量链内部连线 -->
+  <path d="M 382.5 742 L 382.5 776" class="edge-ok" marker-end="url(#arrow-ok)"/>
+  <text x="404" y="763" class="edge-label-ok">通过</text>
+  <path d="M 382.5 830 L 382.5 860" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 382.5 914 L 382.5 944" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 382.5 998 L 382.5 1028" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- 增量链内部连线 -->
+  <path d="M 1057.5 738 L 1057.5 776" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 1057.5 832 L 1057.5 886" class="edge-ok" marker-end="url(#arrow-ok)"/>
+  <text x="1074" y="863" class="edge-label-ok">是</text>
+
+  <!-- 全量 & 增量 汇入公共取值同步 V_CACHE -->
+  <path d="M 382.5 1084 L 382.5 1136 L 720 1136 L 720 1198" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 1057.5 952 L 1057.5 985 L 720 985 L 720 1198" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- 公共取值同步内部连线 -->
+  <path d="M 720 1242 L 720 1268" class="edge" marker-end="url(#arrow)"/>
+  <path d="M 720 1322 L 720 1348" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- V_MODE -> V_FULL / V_CHK -->
+  <path d="M 598 1372 L 390 1372 L 390 1430" class="edge" marker-end="url(#arrow)"/>
+  <rect x="448" y="1359" width="84" height="22" class="badge-bg"/>
+  <text x="490" y="1374" class="edge-label">mode="full"</text>
+
+  <path d="M 842 1372 L 1035 1372 L 1035 1428" class="edge" marker-end="url(#arrow)"/>
+  <rect x="872" y="1359" width="136" height="22" class="badge-bg"/>
+  <text x="940" y="1374" class="edge-label">mode="incremental"</text>
+
+  <!-- V_FULL -> V_UPSERT -->
+  <path d="M 390 1482 L 390 1528" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- V_CHK -> V_INC (是) / V_SKIP (否) -->
+  <path d="M 960 1484 L 960 1506 L 900 1506 L 900 1530" class="edge-ok" marker-end="url(#arrow-ok)"/>
+  <text x="935" y="1501" class="edge-label-ok">是</text>
+
+  <path d="M 1247 1456 L 1280 1456 L 1280 1506 L 1235 1506 L 1235 1532" class="edge" marker-end="url(#arrow)"/>
+  <rect x="1245" y="1480" width="90" height="20" class="badge-bg"/>
+  <text x="1290" y="1494" class="edge-label">否（无新增）</text>
+
+  <!-- V_INC -> V_UPSERT -->
+  <path d="M 720 1557 L 640 1557" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- V_UPSERT -> V_WM -->
+  <path d="M 420 1586 L 420 1618" class="edge-ok" marker-end="url(#arrow-ok)"/>
+
+  <!-- V_WM -> V_COMMIT (是) -->
+  <path d="M 587 1643 L 690 1643" class="edge-ok" marker-end="url(#arrow-ok)"/>
+  <rect x="620" y="1630" width="30" height="20" class="badge-bg"/>
+  <text x="635" y="1644" class="edge-label-ok">是</text>
+
+  <!-- V_WM (否) -> V_NEXT -->
+  <path d="M 420 1668 L 420 1688 L 650 1688 L 650 1702" class="edge" marker-end="url(#arrow)"/>
+  <rect x="466" y="1676" width="30" height="20" class="badge-bg"/>
+  <text x="481" y="1690" class="edge-label">否</text>
+
+  <!-- V_COMMIT -> V_NEXT -->
+  <path d="M 885 1668 L 885 1688 L 720 1688 L 720 1702" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- V_SKIP -> V_NEXT -->
+  <path d="M 1235 1582 L 1235 1725 L 862 1725" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- V_NEXT -> V_LOOP (下一字段回环) -->
+  <path d="M 578 1725 L 120 1725 L 120 1295 L 395 1295" class="edge-loop" marker-end="url(#arrow-loop)"/>
+  <rect x="92" y="1492" width="72" height="22" class="badge-bg"/>
+  <text x="128" y="1507" class="edge-label" style="fill:#2563EB;">是：下一字段</text>
+
+  <!-- V_NEXT -> CLEAN_OK (全部完成) -->
+  <path d="M 720 1748 L 720 1796 L 1055 1796 L 1055 1840" class="edge-ok" marker-end="url(#arrow-ok)"/>
+  <rect x="855" y="1784" width="84" height="22" class="badge-bg"/>
+  <text x="897" y="1799" class="edge-label-ok">否（全部完成）</text>
+
+  <!-- CLEAN_OK -> DONE -->
+  <path d="M 1055 1888 L 1055 1926" class="edge-ok" marker-end="url(#arrow-ok)"/>
+
+  <!-- ================= 异常总干道（左侧 x=36 & 右侧 x=1404） ================= -->
+
+  <!-- 左侧异常主干：INIT / F1 / F3 / F4 / V_UPSERT -> x=36 -> ERR_ABORT -->
+  <path d="M 425 496 L 36 496 L 36 1826 L 155 1826" class="edge-err" marker-end="url(#arrow-err)"/>
+  <rect x="112" y="483" width="166" height="22" class="badge-bg"/>
+  <text x="195" y="498" class="edge-label-err">续租失效触发 TaskGroup 取消</text>
+
+  <!-- F1 失败汇入左干道 -->
+  <path d="M 133 712 L 36 712" class="edge-err"/>
+  <text x="84" y="704" class="edge-label-err">源表校验失败</text>
+
+  <!-- F3 失败汇入左干道 -->
+  <path d="M 135 887 L 36 887" class="edge-err"/>
+  <text x="84" y="879" class="edge-label-err">事务回滚</text>
+
+  <!-- F4 失败汇入左干道 -->
+  <path d="M 135 971 L 36 971" class="edge-err"/>
+  <text x="84" y="963" class="edge-label-err">向量/写ES失败</text>
+
+  <!-- V_UPSERT 失败汇入左干道 -->
+  <path d="M 200 1557 L 36 1557" class="edge-err"/>
+  <text x="118" y="1549" class="edge-label-err">写入/刷新失败</text>
+
+  <!-- 右侧异常支路：I2(否) -> x=1404 -> 底部绕行汇入 CLEAN_FAIL -->
+  <path d="M 1237 804 L 1404 804 L 1404 2020 L 660 2020 L 660 1900 L 615 1900" class="edge-err" marker-end="url(#arrow-err)"/>
+  <rect x="1256" y="791" width="128" height="22" class="badge-bg"/>
+  <text x="1320" y="806" class="edge-label-err">否（需先跑全量）</text>
+
+  <!-- ERR_ABORT -> CLEAN_FAIL -> FAIL -->
+  <path d="M 385 1850 L 385 1876" class="edge-err" marker-end="url(#arrow-err)"/>
+  <path d="M 385 1924 L 385 1950" class="edge-err" marker-end="url(#arrow-err)"/>
+</svg>

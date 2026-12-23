@@ -1,0 +1,102 @@
+classDiagram
+    direction TB
+
+    %% ===== 对话流与进程内运行态 =====
+    class ChatStreamRequest {
+        <<Pydantic 请求>>
+        +UUID conversation_id
+        +UserMessageRequest message
+    }
+
+    class _ConversationRun {
+        <<dataclass 进程内运行态>>
+        +Future ready
+        +deque~RunEvent~ events
+        +int replay_bytes
+        +bool finished
+        +Task task
+    }
+
+    class ChatStreamEvent {
+        <<Pydantic SSE 帧>>
+        +Literal type "message/thinking/delta/subagent_status/error/done"
+    }
+
+    class MessageResponse {
+        <<Pydantic 消息>>
+        +str message_id
+        +MessageRole role
+        +list~MessagePart~ parts
+        +list~Attachment~ attachments
+    }
+
+    %% ===== 元数据 ES 索引与语义召回 =====
+    class SemanticResourceRecallRequest {
+        <<Pydantic 请求>>
+        +list~str~ terms
+        +list~SemanticResourceType~ resource_types
+        +int limit_per_type
+    }
+
+    class SemanticIndexDocument {
+        <<dataclass / ES 文档>>
+        +str id "UUID5 幂等键"
+        +str resource_key
+        +SemanticTextType text_type
+        +list~float~ embedding "1024维向量"
+        +dict payload "字段或指标快照"
+    }
+
+    class ValueInfo {
+        <<dataclass / ES 取值文档>>
+        +str value
+        +str t_name
+        +str c_name
+    }
+
+    class SemanticResourceRecallResponse {
+        <<Pydantic 响应>>
+        +Literal status "success / partial"
+        +list~SemanticTableContext~ tables
+        +list~SemanticColumnRecallResult~ columns
+        +list~SemanticMetricRecallResult~ metrics
+        +list~SemanticValueRecallResult~ values
+        +list~SemanticRecallFailure~ failures
+        +bool truncated
+    }
+
+    %% ===== 只读取数与凭据解封 =====
+    class ResolvedQueryPrincipal {
+        <<dataclass 内存凭据>>
+        +str role_name
+        +str query_user
+        +str password "不落库/不进日志"
+    }
+
+    class QueryValidationResult {
+        <<Pydantic 校验>>
+        +bool valid
+        +str normalized_sql
+        +list~str~ issues
+    }
+
+    class AnalysisQueryResult {
+        <<Pydantic 结果摘要>>
+        +str path "沙箱 CSV 路径"
+        +list~str~ columns
+        +int row_count
+        +list~dict~ sample
+    }
+
+    %% ===== 关系定义 =====
+    ChatStreamRequest "1" --> "1" _ConversationRun : 启动或绑定运行态
+    _ConversationRun "1" o-- "0..512" ChatStreamEvent : 缓冲 SSE 事件
+    ChatStreamEvent "1" *-- "0..1" MessageResponse : 承载完整消息
+
+    SemanticResourceRecallRequest "1" ..> "*" SemanticIndexDocument : 检索 column/metric 索引
+    SemanticResourceRecallRequest "1" ..> "*" ValueInfo : 检索 value 索引
+    SemanticIndexDocument "*" --> "1" SemanticResourceRecallResponse : RRF 融合并组装
+    ValueInfo "*" --> "1" SemanticResourceRecallResponse : 组装枚举取值
+
+    ResolvedQueryPrincipal "1" ..> "1" AnalysisQueryResult : 鉴权连接 Doris 执行查询
+    QueryValidationResult "1" --> "0..1" AnalysisQueryResult : 校验通过后流式落盘

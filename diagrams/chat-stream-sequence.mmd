@@ -1,0 +1,74 @@
+sequenceDiagram
+    autonumber
+    participant Web as 前端 React (:7001)
+    participant API as FastAPI 路由与鉴权
+    participant RunSvc as Turn / RunService
+    participant PG as PostgreSQL (auth/langgraph/meta)
+    participant Agent as Planner & Specialists
+    participant Recall as Embedding API + ES
+    participant Doris as sqlglot + Apache Doris
+    participant Sandbox as Docker 禁网沙箱
+
+    %% ===== 阶段 1：鉴权与会话受理 =====
+    rect rgb(239, 246, 255)
+        Note over Web,PG: 阶段 1：鉴权与会话受理
+        Web->>+API: POST /api/v1/chat/stream (Header: X-User-ID)
+        API->>PG: _get_current_user() 查 auth.users
+        alt 缺头或用户不存在
+            PG-->>API: None
+            API-->>Web: 401 Unauthorized
+        else 鉴权通过
+            PG-->>API: User(id, doris_role_name)
+            API->>+RunSvc: ConversationTurnService.start()
+        end
+    end
+
+    %% ===== 阶段 2：后台 Run 注册与 SSE 建连 =====
+    rect rgb(240, 253, 244)
+        Note over Web,PG: 阶段 2：后台 Run 注册、事务受理与 SSE 建连
+        RunSvc->>RunSvc: 校验 (user_id, conversation_id) 无并发 Run
+        alt 已有活跃 Run
+            RunSvc-->>Web: 409 Conflict
+        else 注册成功
+            RunSvc->>RunSvc: 同步注册 _ConversationRun 并 create_task(_execute)
+            RunSvc->>PG: prepare() 短事务校验 conversations 归属 / 草稿转正式 / 写 64 字即时标题
+            PG-->>RunSvc: 受理完成 (事务外投递后台标题生成任务)
+            RunSvc-->>Web: 返回 SSE 流 _consume(run, 0) (无事件 15s 发 keep-alive)
+        end
+    end
+
+    %% ===== 阶段 3：多智能体执行与工具链路 =====
+    rect rgb(254, 252, 232)
+        Note over RunSvc,Sandbox: 阶段 3：多智能体编排与工具执行 (run_agent_turn)
+        RunSvc->>+Agent: AgentManager.create_planner() 编译 Planner + explorer/analyst/reviewer
+        Agent->>Sandbox: 获取会话隔离 DockerSandboxBackend (/data/<conversation_id>)
+        Agent->>PG: planner.astream() 读取并自动持久化 langgraph Checkpoint
+
+        opt 元数据语义召回 (recall_context)
+            Agent->>PG: 短会话读取 meta 完整目录 (table/column/metric)
+            PG-->>Agent: 目录白名单
+            Agent->>Recall: 并发检索 Embedding API + ES (上限 8 并发)
+            Recall-->>Agent: RRF 融合组装 表->列->取值 与指标 (单路失败降级 partial)
+        end
+
+        opt 只读 SQL 取数 (execute_sql)
+            Agent->>PG: 短事务解密 auth.doris_query_identities -> ResolvedQueryPrincipal
+            PG-->>Agent: 角色专属凭据 (内存态)
+            Agent->>Doris: sqlglot 只读校验 -> 角色连接池流式查询
+            alt Doris 权限不足
+                Doris-->>Agent: code: "permission_denied"
+            else 查询成功
+                Doris-->>Sandbox: 流式写入结果 CSV
+                Sandbox-->>Agent: 返回 AnalysisQueryResult 摘要 (path/columns/row_count/sample)
+            end
+        end
+
+        opt 沙箱计算与图表生成 (shell)
+            Agent->>Sandbox: DockerSandboxBackend.run_shell() (禁网 / 会话 UID)
+            Sandbox-->>Agent: 返回执行输出与报告/图表附件路径
+        end
+
+        Agent-->>-RunSvc: 持续产出流式事件 (thinking / message_delta / subagent_status / message / done)
+        RunSvc-->>-Web: 写入内存缓冲 (上限 512 条 / 2MB) 并实时推送 SSE
+    end
+    deactivate API
